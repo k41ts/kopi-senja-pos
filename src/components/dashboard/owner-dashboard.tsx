@@ -84,7 +84,7 @@ function finding(stats: ScopeStat[], period: Period, clock: Clock) {
 }
 
 function downloadCsv(docs: SummaryDoc[], stores: StoreRow[], keys: string[], period: Period, today: string) {
-  downloadText(`kopi-senja-${period}-${today}.csv`, summaryCsv(docs, stores, keys));
+  downloadText(`el-robusta-${period}-${today}.csv`, summaryCsv(docs, stores, keys));
 }
 
 export function OwnerDashboard({ member, uid }: { member: Member; uid: string }) {

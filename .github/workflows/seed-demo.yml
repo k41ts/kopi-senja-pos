@@ -1,7 +1,7 @@
 name: Seed ulang data demo
 
 # Dua kali sehari di jam buka (10.00 dan 15.00 WIB = 03.00 dan 08.00 UTC): isi ulang transaksi
-# sampai jam sekarang dan hapus semua yang diubah pengunjung demo. Jangan dijadwalkan sebelum
+# sampai jam sekarang dan kembalikan data contoh ke awal. Jangan dijadwalkan sebelum
 # jam 07.00 WIB: seed hanya menulis penjualan hari ini sampai jam berjalan, jadi dashboard
 # "Hari ini" akan Rp0. Satu kali jalan ≈ 5rb write + 5rb delete; batas Spark 20rb/hari,
 # jadi jangan lebih dari 3 kali sehari. Bisa juga dijalankan manual dari tab Actions.
@@ -34,7 +34,8 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
-          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          OWNER_EMAIL: ${{ vars.OWNER_EMAIL }}
+          OWNER_NAME: ${{ vars.OWNER_NAME }}
         run: |
           key="$RUNNER_TEMP/sa.json"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"

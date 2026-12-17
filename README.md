@@ -1,6 +1,6 @@
-# Kopi Senja POS
+# El Robusta POS
 
-Contoh sistem POS multi-cabang untuk kedai kopi fiktif "Kopi Senja" (Bandung, Jakarta Selatan, Surabaya). Dibuat dengan Next.js, Firebase Auth, dan Firestore, dan bisa jalan di free tier Vercel + Firebase.
+Contoh sistem POS multi-cabang untuk kedai kopi fiktif "El Robusta" (Bandung, Jakarta Selatan, Surabaya). Dibuat dengan Next.js, Firebase Auth, dan Firestore, dan bisa jalan di free tier Vercel + Firebase.
 
 Yang sudah ada:
 
@@ -35,7 +35,6 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-pos
 NEXT_PUBLIC_FIREBASE_APP_ID=demo-app
 NEXT_PUBLIC_POS_BIZ_ID=demo-kopi-senja
 NEXT_PUBLIC_USE_EMULATOR=true
-NEXT_PUBLIC_DEMO_PASSWORD=password-demo-pilihanmu
 ```
 
 Terminal 1, emulator:
@@ -44,10 +43,10 @@ Terminal 1, emulator:
 npx firebase emulators:start --project demo-pos --only firestore,auth
 ```
 
-Terminal 2, isi data demo (password harus sama dengan `NEXT_PUBLIC_DEMO_PASSWORD`):
+Terminal 2, isi data contoh. `DEMO_PASSWORD` opsional: kalau diisi, akun manager/kasir contoh bisa dipakai login dengan password itu.
 
 ```powershell
-$env:DEMO_PASSWORD = "password-demo-pilihanmu"; $env:FIREBASE_PROJECT_ID = "demo-pos"; $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npx tsx scripts/seed.ts --reset
+$env:OWNER_EMAIL = "email-google-lu@gmail.com"; $env:OWNER_NAME = "Nama"; $env:DEMO_PASSWORD = "password-demo-pilihanmu"; $env:FIREBASE_PROJECT_ID = "demo-pos"; $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npx tsx scripts/seed.ts --reset
 ```
 
 Terminal 3:
@@ -56,18 +55,18 @@ Terminal 3:
 npm run dev
 ```
 
-Buka http://localhost:3000, lalu pilih **Owner** atau **Kasir Bandung** di kotak demo. Emulator tidak menyimpan data saat dimatikan, jadi jalankan seed lagi setiap emulator dinyalakan ulang.
+Buka http://localhost:3000, lalu **Masuk dengan Google** (emulator Auth memunculkan akun Google palsu; isi dengan email `OWNER_EMAIL`), atau masuk sebagai `kasir.bdg@elrobusta.test` dengan `DEMO_PASSWORD`. Emulator tidak menyimpan data saat dimatikan, jadi jalankan seed lagi setiap emulator dinyalakan ulang.
 
 ## Deploy (Firebase + Vercel, gratis)
 
-1. Buat project di Firebase Console. Aktifkan **Authentication → Email/Password** dan **Firestore**.
+1. Buat project di Firebase Console. Aktifkan **Authentication → Email/Password dan Google**, lalu **Firestore**. Tambahkan domain Vercel di **Authentication → Settings → Authorized domains**.
 2. Deploy rules dan index (ulangi setiap `firestore.rules` atau `firestore.indexes.json` berubah):
    ```powershell
    npx firebase deploy --only firestore:rules,firestore:indexes --project id-project-lu
    ```
 3. Isi data demo ke project asli. Caranya ada di [docs/firestore.md](docs/firestore.md#seed-data-demo-scriptsseedts). Butuh service account JSON, dan file itu **jangan pernah di-commit**.
 4. Import repo ke Vercel. Isi environment variable dari `.env.example` dengan config Web app Firebase, dan set `NEXT_PUBLIC_USE_EMULATOR=false`.
-5. `NEXT_PUBLIC_DEMO_PASSWORD` cuma diisi kalau kamu memang mau tombol login demo tampil di halaman publik. Siapa pun yang membuka demo bisa memakai akun owner demo: restock, mencatat transaksi, mengubah harga, menambah cabang, mengundang dirinya sendiri, bahkan mencabut akses kasir demo (tombol "Kasir Bandung" lalu tidak bisa dipakai pengunjung berikutnya). Jangan pakai password itu di tempat lain. Seed ulang harian (di bawah) mengembalikan semuanya, jadi untuk demo publik seed harian itu wajib, bukan opsional.
+5. Owner masuk dengan akun Google yang emailnya diisi di `OWNER_EMAIL` saat seed. Tidak ada lagi login demo publik.
 
 ## Undangan karyawan dan verifikasi email
 
@@ -75,10 +74,10 @@ Undangan disimpan di `invites/{email}`. Saat orang dengan email itu membuat akun
 
 ## Data demo dan waktu
 
-Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya demo publik selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
+Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus) pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
-- secret `DEMO_PASSWORD`: sama dengan `NEXT_PUBLIC_DEMO_PASSWORD` di Vercel,
+- variable `OWNER_EMAIL` dan `OWNER_NAME`: akun Google owner,
 - variable `FIREBASE_PROJECT_ID`: ID project Firebase.
 
 Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 5.000 write, masih jauh di bawah batas gratis harian.

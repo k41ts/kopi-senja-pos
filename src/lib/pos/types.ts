@@ -47,7 +47,7 @@ export interface Invite {
 }
 
 export interface Store {
-  name: string; // "Kopi Senja - Bandung"
+  name: string; // "El Robusta - Bandung"
   code: string; // "BDG" -> dipakai di nomor struk
   city: string;
   address: string;

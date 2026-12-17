@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ProdukGate } from "./gate";
 
-export const metadata: Metadata = { title: "Produk & harga · Kopi Senja" };
+export const metadata: Metadata = { title: "Produk & harga · El Robusta" };
 
 export default function ProdukPage() {
   return (

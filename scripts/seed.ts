@@ -1,5 +1,5 @@
 /**
- * Seed data demo "Kopi Senja" untuk Multi-store POS.
+ * Seed data contoh "El Robusta" untuk Multi-store POS.
  *
  *   npx tsx seed.ts --dry-run          # cuma generate + cek, tanpa nulis apa pun
  *   npx tsx seed.ts                    # tulis ke Firestore
@@ -7,7 +7,10 @@
  *   npx tsx seed.ts --days=30          # jumlah hari histori (default 60)
  *
  * Env:
- *   DEMO_PASSWORD                      # password akun demo (min. 6 karakter), wajib kalau bukan dry-run
+ *   OWNER_EMAIL                        # email Google owner; akun owner demo tidak dibuat
+ *   OWNER_NAME                         # nama owner (default: bagian depan email)
+ *   DEMO_PASSWORD                      # opsional: kalau diisi, akun manager/kasir contoh bisa login
+ *                                      # dengan password ini. Kalau kosong, akun-akun itu dinonaktifkan.
  *   GOOGLE_APPLICATION_CREDENTIALS     # path service account JSON (project asli)
  *   FIRESTORE_EMULATOR_HOST            # mis. 127.0.0.1:8080 (pakai emulator, tanpa kuota)
  *   FIREBASE_AUTH_EMULATOR_HOST        # mis. 127.0.0.1:9099
@@ -62,9 +65,9 @@ const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 // ---------- data master ----------
 
 const STORES = [
-  { id: "store-bdg", code: "BDG", name: "Kopi Senja - Bandung", city: "Bandung", address: "Jl. Braga No. 21", traffic: 1.0 },
-  { id: "store-jks", code: "JKS", name: "Kopi Senja - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88", traffic: 1.3 },
-  { id: "store-sby", code: "SBY", name: "Kopi Senja - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45", traffic: 0.85 },
+  { id: "store-bdg", code: "BDG", name: "El Robusta - Bandung", city: "Bandung", address: "Jl. Braga No. 21", traffic: 1.0 },
+  { id: "store-jks", code: "JKS", name: "El Robusta - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88", traffic: 1.3 },
+  { id: "store-sby", code: "SBY", name: "El Robusta - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45", traffic: 0.85 },
 ] as const;
 
 const CATEGORIES = [
@@ -80,7 +83,7 @@ const CATEGORIES = [
 const PRODUCT_LIST: [string, string, number, number][] = [
   ["cat-kopi", "Espresso", 18000, 3],
   ["cat-kopi", "Americano", 22000, 6],
-  ["cat-kopi", "Kopi Susu Senja", 25000, 12],
+  ["cat-kopi", "Kopi Susu El Robusta", 25000, 12],
   ["cat-kopi", "Kopi Susu Aren", 27000, 9],
   ["cat-kopi", "Cafe Latte", 30000, 7],
   ["cat-kopi", "Cappuccino", 30000, 6],
@@ -100,7 +103,7 @@ const PRODUCT_LIST: [string, string, number, number][] = [
   ["cat-teh", "Lychee Tea", 25000, 4],
   ["cat-teh", "Peach Tea", 25000, 3],
   ["cat-teh", "Thai Tea", 22000, 4],
-  ["cat-makanan", "Nasi Goreng Senja", 38000, 4],
+  ["cat-makanan", "Nasi Goreng Kampung", 38000, 4],
   ["cat-makanan", "Mie Goreng Jawa", 35000, 3],
   ["cat-makanan", "Chicken Katsu Rice", 42000, 4],
   ["cat-makanan", "Rice Bowl Cakalang", 40000, 3],
@@ -116,7 +119,7 @@ const PRODUCT_LIST: [string, string, number, number][] = [
   ["cat-retail", "Biji Kopi Arabika Gayo 250g", 95000, 0.6],
   ["cat-retail", "Biji Kopi Robusta Temanggung 250g", 75000, 0.5],
   ["cat-retail", "Drip Bag isi 10", 65000, 0.6],
-  ["cat-retail", "Tumbler Kopi Senja", 120000, 0.3],
+  ["cat-retail", "Tumbler El Robusta", 120000, 0.3],
 ];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -137,12 +140,13 @@ const PRODUCTS = PRODUCT_LIST.map(([categoryId, name, price, popularity], i) => 
   };
 });
 
+// owner diganti akun asli (OWNER_EMAIL) di main() sebelum data dibuat
 const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds: string[] }[] = [
-  { uid: "demo-owner", name: "Raka Pratama", email: "owner@kopisenja.test", role: "owner", storeIds: [] },
-  { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@kopisenja.test", role: "manager", storeIds: ["store-bdg"] },
-  { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@kopisenja.test", role: "cashier", storeIds: ["store-bdg"] },
-  { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@kopisenja.test", role: "cashier", storeIds: ["store-jks"] },
-  { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@kopisenja.test", role: "cashier", storeIds: ["store-sby"] },
+  { uid: "demo-owner", name: "Raka Pratama", email: "owner@elrobusta.test", role: "owner", storeIds: [] },
+  { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@elrobusta.test", role: "manager", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@elrobusta.test", role: "cashier", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@elrobusta.test", role: "cashier", storeIds: ["store-jks"] },
+  { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
 ];
 
 // pola ramai per jam (buka 07.00, tutup 22.00)
@@ -276,7 +280,7 @@ function generateTransactions(): SeedTx[] {
         }
         if (isVoid) {
           tx.voidedAt = new Date(createdAt.getTime() + randInt(2, 15) * 60_000);
-          tx.voidedBy = store.id === "store-bdg" ? "demo-manager-bdg" : "demo-owner";
+          tx.voidedBy = store.id === "store-bdg" ? "demo-manager-bdg" : MEMBERS[0].uid;
           tx.voidReason = pick(VOID_REASONS);
         }
         dayTxs.push(tx);
@@ -423,7 +427,37 @@ function generateRecentMovements(inventory: ReturnType<typeof generateInventory>
 
 const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
 
+async function connect() {
+  const password = process.env.DEMO_PASSWORD || "";
+  if (password && password.length < 6) throw new Error("DEMO_PASSWORD minimal 6 karakter.");
+  const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (!ownerEmail) throw new Error("Set env OWNER_EMAIL (email Google owner).");
+  const usingEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+  if (usingEmulator && !process.env.FIREBASE_PROJECT_ID) {
+    throw new Error("Pakai emulator? Set juga FIREBASE_PROJECT_ID.");
+  }
+
+  initializeApp(
+    usingEmulator
+      ? { projectId: process.env.FIREBASE_PROJECT_ID }
+      : { credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID },
+  );
+  const db = getFirestore();
+  const auth = getAuth();
+
+  // owner = akun Google asli. Kalau belum pernah login, akunnya dibuat duluan dengan email
+  // terverifikasi; login Google pertama dengan email itu masuk ke akun yang sama.
+  const ownerName = process.env.OWNER_NAME?.trim() || ownerEmail.split("@")[0];
+  const owner = await auth.getUserByEmail(ownerEmail).catch(async (e) => {
+    if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
+    return auth.createUser({ email: ownerEmail, emailVerified: true, displayName: ownerName });
+  });
+  MEMBERS[0] = { ...MEMBERS[0], uid: owner.uid, name: ownerName, email: ownerEmail };
+  return { db, auth, password };
+}
+
 async function main() {
+  const live = DRY_RUN ? null : await connect();
   const txs = generateTransactions();
   const { daily, monthly } = buildSummaries(txs);
   const inventory = generateInventory();
@@ -434,7 +468,7 @@ async function main() {
     1 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
     inventory.length * 2 + recentMoves.length + txs.length + daily.size + monthly.size;
 
-  console.log(`Bisnis       : Kopi Senja (${BIZ_ID})`);
+  console.log(`Bisnis       : El Robusta (${BIZ_ID})`);
   console.log(`Periode      : ${DAYS} hari, sampai ${jakartaKeys().dateKey}`);
   console.log(`Transaksi    : ${txs.length} (${txs.filter((t) => t.status === "void").length} void)`);
   console.log(`Omzet bersih : ${rupiah(completedRevenue)}`);
@@ -455,23 +489,7 @@ async function main() {
     console.log("\n--dry-run: tidak ada yang ditulis.");
     return;
   }
-
-  const password = process.env.DEMO_PASSWORD;
-  if (!password || password.length < 6) {
-    throw new Error("Set env DEMO_PASSWORD (minimal 6 karakter) untuk akun demo.");
-  }
-  const usingEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
-  if (usingEmulator && !process.env.FIREBASE_PROJECT_ID) {
-    throw new Error("Pakai emulator? Set juga FIREBASE_PROJECT_ID.");
-  }
-
-  initializeApp(
-    usingEmulator
-      ? { projectId: process.env.FIREBASE_PROJECT_ID }
-      : { credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID },
-  );
-  const db = getFirestore();
-  const auth = getAuth();
+  const { db, auth, password } = live!;
   const bizRef = db.doc(`pos_businesses/${BIZ_ID}`);
 
   if (RESET) {
@@ -479,13 +497,17 @@ async function main() {
     await db.recursiveDelete(bizRef);
   }
 
-  // akun login demo
-  for (const m of MEMBERS) {
+  // akun contoh: owner demo lama dihapus, manager/kasir hanya bisa login kalau DEMO_PASSWORD diisi
+  await auth.deleteUser("demo-owner").catch(() => undefined);
+  for (const m of MEMBERS.slice(1)) {
+    const props = password
+      ? { email: m.email, password, displayName: m.name, disabled: false }
+      : { email: m.email, displayName: m.name, disabled: true };
     try {
-      await auth.updateUser(m.uid, { email: m.email, password, displayName: m.name });
+      await auth.updateUser(m.uid, props);
     } catch (e) {
       if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
-      await auth.createUser({ uid: m.uid, email: m.email, password, displayName: m.name });
+      if (password) await auth.createUser({ uid: m.uid, ...props });
     }
   }
 
@@ -499,8 +521,8 @@ async function main() {
   const openingStockAt = new Date(`${lastDays(DAYS)[0].dateKey}T06:00:00+07:00`);
 
   writer.set(bizRef, {
-    name: "Kopi Senja",
-    ownerId: "demo-owner",
+    name: "El Robusta",
+    ownerId: MEMBERS[0].uid,
     currency: "IDR",
     timezone: "Asia/Jakarta",
     createdAt: ts(openingStockAt),
@@ -538,7 +560,7 @@ async function main() {
     writer.set(bizRef.collection("stockMovements").doc(), {
       storeId: inv.store.id, productId: inv.product.id, productName: inv.product.name,
       type: "restock", qtyChange: inv.qty, qtyAfter: inv.qty, note: "Stok awal (data demo)",
-      byUid: "demo-owner", byName: "Raka Pratama", createdAt: ts(openingStockAt),
+      byUid: MEMBERS[0].uid, byName: MEMBERS[0].name, createdAt: ts(openingStockAt),
     });
   }
 
@@ -561,8 +583,8 @@ async function main() {
   await writer.close();
 
   console.log(`\nSelesai: ${done} dokumen ditulis.`);
-  console.log("Akun demo (password dari DEMO_PASSWORD):");
-  for (const m of MEMBERS) console.log(`  ${m.role.padEnd(8)} ${m.email}`);
+  console.log(`Owner: ${MEMBERS[0].name} <${MEMBERS[0].email}> (login Google)`);
+  console.log(password ? "Akun manager/kasir contoh aktif (password dari DEMO_PASSWORD)." : "Akun manager/kasir contoh dinonaktifkan.");
 }
 
 main().catch((e) => {

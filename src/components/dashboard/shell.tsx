@@ -76,7 +76,7 @@ function NavContent({ member, storeCount, current }: { member: Member; storeCoun
       <div className="flex items-center gap-2.5 px-2.5 pb-5">
         <Mark />
         <div className="min-w-0">
-          <p className="font-medium leading-5">Kopi Senja</p>
+          <p className="font-medium leading-5">El Robusta</p>
           <p className="text-xs text-muted">{storeCount ? `${storeCount} cabang` : "Memuat cabang…"}</p>
         </div>
       </div>

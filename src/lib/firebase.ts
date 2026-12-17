@@ -12,7 +12,6 @@ const config = {
 };
 
 export const BIZ_ID = process.env.NEXT_PUBLIC_POS_BIZ_ID ?? "demo-kopi-senja";
-export const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD || "";
 const useEmulator = process.env.NEXT_PUBLIC_USE_EMULATOR === "true";
 
 export const app = getApps().length ? getApp() : initializeApp(config);

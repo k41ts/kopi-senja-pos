@@ -1,4 +1,4 @@
-# Skema Firestore Kopi Senja POS
+# Skema Firestore El Robusta POS
 
 ## Struktur
 
@@ -116,19 +116,19 @@ Dengan batas sekitar 20rb write per hari, itu kira-kira 1.800 checkout per hari.
 
 ## Seed data demo (`scripts/seed.ts`)
 
-Isinya bisnis fiktif **Kopi Senja**: 3 cabang (Bandung, Jakarta Selatan, Surabaya), 6 kategori, 39 produk, 5 akun login, stok per cabang (sekitar 12% dibuat menipis), dan transaksi 60 hari terakhir. Pola transaksinya dibuat realistis: ramai pagi, siang, dan sore; weekend lebih ramai; Jakarta paling ramai; tren naik pelan; mayoritas bayar QRIS; sekitar 1% di-void.
+Isinya bisnis fiktif **El Robusta**: 3 cabang (Bandung, Jakarta Selatan, Surabaya), 6 kategori, 39 produk, 5 akun, stok per cabang (sekitar 12% dibuat menipis), dan transaksi 60 hari terakhir. Pola transaksinya dibuat realistis: ramai pagi, siang, dan sore; weekend lebih ramai; Jakarta paling ramai; tren naik pelan; mayoritas bayar QRIS; sekitar 1% di-void.
 
 Datanya deterministik, jadi hasilnya selalu sama tiap dijalankan. Ringkasan dihitung dengan logika yang sama persis dengan `checkout()` + `voidTransaction()`, dan script mengecek konsistensinya sebelum menulis apa pun.
 
 | Akun | Role | Akses |
 |---|---|---|
-| `owner@kopisenja.test` | owner | semua cabang |
-| `manager.bdg@kopisenja.test` | manager | Bandung |
-| `kasir.bdg@kopisenja.test` | cashier | Bandung |
-| `kasir.jks@kopisenja.test` | cashier | Jakarta Selatan |
-| `kasir.sby@kopisenja.test` | cashier | Surabaya |
+| `OWNER_EMAIL` (login Google) | owner | semua cabang |
+| `manager.bdg@elrobusta.test` | manager | Bandung |
+| `kasir.bdg@elrobusta.test` | cashier | Bandung |
+| `kasir.jks@elrobusta.test` | cashier | Jakarta Selatan |
+| `kasir.sby@elrobusta.test` | cashier | Surabaya |
 
-Semua akun pakai password dari env `DEMO_PASSWORD`.
+Owner adalah akun Google asli dari env `OWNER_EMAIL` (nama dari `OWNER_NAME`). Akun manager/kasir contoh cuma bisa login kalau `DEMO_PASSWORD` diisi; kalau kosong, akunnya dinonaktifkan.
 
 ### Cara pakai
 
@@ -139,15 +139,15 @@ npx tsx scripts/seed.ts --dry-run
 
 **2. Coba di emulator lokal (tanpa kuota):**
 ```powershell
-$env:DEMO_PASSWORD = "isi-password-demo"; $env:FIREBASE_PROJECT_ID = "demo-pos"; npx firebase emulators:exec --project demo-pos --only firestore,auth "npx tsx scripts/seed.ts"
+$env:OWNER_EMAIL = "email-google-lu@gmail.com"; $env:FIREBASE_PROJECT_ID = "demo-pos"; npx firebase emulators:exec --project demo-pos --only firestore,auth "npx tsx scripts/seed.ts"
 ```
 
 **3. Tulis ke project Firebase asli.** Download service account JSON dari Firebase Console → Project settings → Service accounts. **Jangan pernah commit file ini.**
 ```powershell
-$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\path\ke\service-account.json"; $env:FIREBASE_PROJECT_ID = "id-project-lu"; $env:DEMO_PASSWORD = "isi-password-demo"; npx tsx scripts/seed.ts --reset
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\path\ke\service-account.json"; $env:FIREBASE_PROJECT_ID = "id-project-lu"; $env:OWNER_EMAIL = "email-google-lu@gmail.com"; $env:OWNER_NAME = "Nama"; npx tsx scripts/seed.ts --reset
 ```
 
-Di project asli, aktifkan dulu login **Email/Password** di Firebase Console → Authentication, lalu deploy rules dan index-nya:
+Di project asli, aktifkan dulu login **Email/Password** dan **Google** di Firebase Console → Authentication, lalu deploy rules dan index-nya:
 ```powershell
 npx firebase deploy --only firestore:rules,firestore:indexes
 ```

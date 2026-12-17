@@ -274,7 +274,7 @@ export function ReportView({ member }: { member: Member; uid: string }) {
     if (data.status !== "ready" || !month || !today) return;
     const keys = monthKeys(month, month === today.slice(0, 7) ? today : undefined);
     const rows = scope === "ALL" ? stores : stores.filter((s) => s.id === scope);
-    downloadText(`kopi-senja-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.csv`, summaryCsv(data.data.daily, rows, keys));
+    downloadText(`el-robusta-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.csv`, summaryCsv(data.data.daily, rows, keys));
   }
 
   const selectCls = "h-9 rounded-md border border-control bg-surface px-2 font-medium outline-none focus:border-ink";

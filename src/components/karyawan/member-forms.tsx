@@ -181,9 +181,9 @@ export function InviteDetail({ invite, stores, onClose }: { invite: InviteRow; s
         <div>
           <h3 className="font-medium">Kirim pesan ini ke {invite.name.split(" ")[0]}</h3>
           <ol className="mt-1.5 list-decimal pl-5 text-muted">
-            <li>Buka halaman masuk Kopi Senja POS.</li>
+            <li>Buka halaman masuk El Robusta POS.</li>
             <li>Pilih &ldquo;Buat akun&rdquo; di bawah tombol Masuk.</li>
-            <li>Daftar dengan {invite.email} dan buat password sendiri.</li>
+            <li>Daftar dengan {invite.email} dan buat password sendiri, atau pilih &ldquo;Daftar dengan Google&rdquo; kalau email itu akun Google.</li>
           </ol>
           <p className="mt-2 text-xs text-muted">Role dan cabang langsung terpasang setelah akunnya dibuat. Undangan ini otomatis hilang dari daftar.</p>
         </div>
