@@ -56,5 +56,3 @@ firestore-debug.log
 ui-debug.log
 !.env.example
 
-.vercel
-.env*
