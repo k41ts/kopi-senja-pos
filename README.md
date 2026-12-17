@@ -92,6 +92,7 @@ Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini"
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
 - variable `OWNER_EMAIL` dan `OWNER_NAME`: akun Google owner,
+- variable `EXTRA_OWNER_EMAILS` (opsional): owner tambahan, dipisah koma, format `email` atau `email:Nama`,
 - variable `FIREBASE_PROJECT_ID`: ID project Firebase.
 
 Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 4.700 write (dibatasi maksimal 6.500 oleh skrip), jadi dua jadwal plus satu jalan manual masih di bawah batas gratis 20 ribu per hari.

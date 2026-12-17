@@ -10,6 +10,8 @@
  * Env:
  *   OWNER_EMAIL                        # email Google owner; akun owner demo tidak dibuat
  *   OWNER_NAME                         # nama owner (default: bagian depan email)
+ *   EXTRA_OWNER_EMAILS                 # opsional: owner tambahan (login Google), dipisah koma.
+ *                                      # Boleh "email:Nama"; nama default = bagian depan email.
  *   DEMO_PASSWORD                      # opsional: kalau diisi, akun manager/kasir contoh bisa login
  *                                      # dengan password ini. Kalau kosong, akun-akun itu dinonaktifkan.
  *   GOOGLE_APPLICATION_CREDENTIALS     # path service account JSON (project asli)
@@ -170,6 +172,8 @@ const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds:
   { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
   { uid: "demo-kasir-sby-2", name: "Dewi Kumalasari", email: "kasir2.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
 ];
+// owner tambahan dari EXTRA_OWNER_EMAILS, diisi di connect(); tidak dipakai di data transaksi
+const EXTRA_OWNERS: { uid: string; name: string; email: string }[] = [];
 const member = (uid: string) => MEMBERS.find((m) => m.uid === uid)!;
 const managerOf = (storeId: string) => MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(storeId)) ?? MEMBERS[0];
 
@@ -951,6 +955,18 @@ async function connect() {
     return auth.createUser({ email: ownerEmail, emailVerified: true, displayName: ownerName });
   });
   MEMBERS[0] = { ...MEMBERS[0], uid: owner.uid, name: ownerName, email: ownerEmail };
+
+  for (const entry of (process.env.EXTRA_OWNER_EMAILS ?? "").split(",")) {
+    const [rawEmail, ...rest] = entry.split(":");
+    const email = rawEmail.trim().toLowerCase();
+    if (!email || email === ownerEmail || EXTRA_OWNERS.some((o) => o.email === email)) continue;
+    const name = rest.join(":").trim() || email.split("@")[0];
+    const user = await auth.getUserByEmail(email).catch(async (e) => {
+      if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
+      return auth.createUser({ email, emailVerified: true, displayName: name });
+    });
+    EXTRA_OWNERS.push({ uid: user.uid, name, email });
+  }
   return { db, auth, password };
 }
 
@@ -966,7 +982,7 @@ async function main() {
   errors.push(...verifyCustomers(txs, customers));
 
   const writes =
-    2 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
+    2 + MEMBERS.length + EXTRA_OWNERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
     inventory.length + movements.length + txDocs.length + daily.size + monthly.size +
     customers.length + SUPPLIERS.length + purchaseOrders.length + transfers.length + quotations.length;
   if (writes > WRITE_BUDGET) errors.push(`Perkiraan write ${writes} melebihi batas ${WRITE_BUDGET}; kecilkan --tx-days.`);
@@ -1048,6 +1064,11 @@ async function main() {
       name: m.name, email: m.email, role: m.role, storeIds: m.storeIds, active: true,
     });
   }
+  for (const o of EXTRA_OWNERS) {
+    writer.set(bizRef.collection("members").doc(o.uid), {
+      name: o.name, email: o.email, role: "owner", storeIds: [], active: true,
+    });
+  }
 
   for (const s of STORES) {
     writer.set(bizRef.collection("stores").doc(s.id), {
@@ -1107,6 +1128,7 @@ async function main() {
 
   console.log(`\nSelesai: ${done} dokumen ditulis.`);
   console.log(`Owner: ${MEMBERS[0].name} <${MEMBERS[0].email}> (login Google)`);
+  for (const o of EXTRA_OWNERS) console.log(`Owner tambahan: ${o.name} <${o.email}> (login Google)`);
   console.log(password ? "Akun manager/kasir contoh aktif (password dari DEMO_PASSWORD)." : "Akun manager/kasir contoh dinonaktifkan.");
 }
 

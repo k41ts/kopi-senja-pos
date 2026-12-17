@@ -36,6 +36,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           OWNER_EMAIL: ${{ vars.OWNER_EMAIL }}
           OWNER_NAME: ${{ vars.OWNER_NAME }}
+          EXTRA_OWNER_EMAILS: ${{ vars.EXTRA_OWNER_EMAILS }}
         run: |
           key="$RUNNER_TEMP/sa.json"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
