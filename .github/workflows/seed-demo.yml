@@ -8,9 +8,6 @@ name: Seed ulang data demo
 on:
   schedule:
     - cron: "0 3,8 * * *"
-  push:
-    branches: [master]
-    paths: [.github/workflows/seed-demo.yml]
   workflow_dispatch:
 
 concurrency:
