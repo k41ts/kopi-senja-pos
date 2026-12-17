@@ -1,0 +1,571 @@
+/**
+ * Seed data demo "Kopi Senja" untuk Multi-store POS.
+ *
+ *   npx tsx seed.ts --dry-run          # cuma generate + cek, tanpa nulis apa pun
+ *   npx tsx seed.ts                    # tulis ke Firestore
+ *   npx tsx seed.ts --reset            # hapus data demo lama dulu, lalu tulis ulang
+ *   npx tsx seed.ts --days=30          # jumlah hari histori (default 60)
+ *
+ * Env:
+ *   DEMO_PASSWORD                      # password akun demo (min. 6 karakter), wajib kalau bukan dry-run
+ *   GOOGLE_APPLICATION_CREDENTIALS     # path service account JSON (project asli)
+ *   FIRESTORE_EMULATOR_HOST            # mis. 127.0.0.1:8080 (pakai emulator, tanpa kuota)
+ *   FIREBASE_AUTH_EMULATOR_HOST        # mis. 127.0.0.1:9099
+ *   FIREBASE_PROJECT_ID                # wajib kalau pakai emulator
+ *
+ * Admin SDK melewati security rules, jadi script ini jangan pernah dijalankan dari browser.
+ */
+
+import { applicationDefault, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { Timestamp, getFirestore } from "firebase-admin/firestore";
+import { inventoryId, jakartaKeys, summaryId } from "../src/lib/pos/pos-service";
+import type { PaymentMethod, Role, TransactionItem } from "../src/lib/pos/types";
+
+// ---------- opsi ----------
+
+const args = process.argv.slice(2);
+const hasFlag = (name: string) => args.includes(`--${name}`);
+const numOpt = (name: string, def: number) => {
+  const a = args.find((x) => x.startsWith(`--${name}=`));
+  return a ? Number(a.split("=")[1]) : def;
+};
+
+const DAYS = numOpt("days", 60);
+const RESET = hasFlag("reset");
+const DRY_RUN = hasFlag("dry-run");
+const BIZ_ID = "demo-kopi-senja";
+
+// ---------- random yang bisa diulang (hasil sama tiap dijalankan) ----------
+
+function mulberry32(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(42);
+const randInt = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
+const pick = <T>(arr: readonly T[]) => arr[Math.floor(rand() * arr.length)];
+function weighted<T>(entries: readonly (readonly [T, number])[]): T {
+  const total = entries.reduce((a, [, w]) => a + w, 0);
+  let r = rand() * total;
+  for (const [v, w] of entries) {
+    if ((r -= w) < 0) return v;
+  }
+  return entries[entries.length - 1][0];
+}
+const pad = (n: number, len = 2) => String(n).padStart(len, "0");
+
+// ---------- data master ----------
+
+const STORES = [
+  { id: "store-bdg", code: "BDG", name: "Kopi Senja - Bandung", city: "Bandung", address: "Jl. Braga No. 21", traffic: 1.0 },
+  { id: "store-jks", code: "JKS", name: "Kopi Senja - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88", traffic: 1.3 },
+  { id: "store-sby", code: "SBY", name: "Kopi Senja - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45", traffic: 0.85 },
+] as const;
+
+const CATEGORIES = [
+  { id: "cat-kopi", name: "Kopi", sku: "KOP", costRatio: 0.3, minQty: 15, unit: "cup" },
+  { id: "cat-nonkopi", name: "Non-Kopi", sku: "NKP", costRatio: 0.3, minQty: 15, unit: "cup" },
+  { id: "cat-teh", name: "Teh", sku: "TEH", costRatio: 0.25, minQty: 15, unit: "cup" },
+  { id: "cat-makanan", name: "Makanan", sku: "MKN", costRatio: 0.45, minQty: 10, unit: "porsi" },
+  { id: "cat-snack", name: "Snack & Pastry", sku: "SNK", costRatio: 0.4, minQty: 10, unit: "pcs" },
+  { id: "cat-retail", name: "Retail", sku: "RTL", costRatio: 0.6, minQty: 5, unit: "pcs" },
+] as const;
+
+// [kategori, nama, harga, popularitas]
+const PRODUCT_LIST: [string, string, number, number][] = [
+  ["cat-kopi", "Espresso", 18000, 3],
+  ["cat-kopi", "Americano", 22000, 6],
+  ["cat-kopi", "Kopi Susu Senja", 25000, 12],
+  ["cat-kopi", "Kopi Susu Aren", 27000, 9],
+  ["cat-kopi", "Cafe Latte", 30000, 7],
+  ["cat-kopi", "Cappuccino", 30000, 6],
+  ["cat-kopi", "Flat White", 32000, 3],
+  ["cat-kopi", "Caramel Macchiato", 35000, 5],
+  ["cat-kopi", "Mocha", 33000, 3],
+  ["cat-kopi", "V60 Manual Brew", 35000, 2],
+  ["cat-kopi", "Vietnam Drip", 25000, 2],
+  ["cat-kopi", "Cold Brew", 28000, 4],
+  ["cat-nonkopi", "Matcha Latte", 32000, 6],
+  ["cat-nonkopi", "Chocolate", 28000, 4],
+  ["cat-nonkopi", "Red Velvet Latte", 30000, 3],
+  ["cat-nonkopi", "Taro Latte", 28000, 2],
+  ["cat-nonkopi", "Susu Aren", 22000, 3],
+  ["cat-teh", "Teh Tarik", 20000, 3],
+  ["cat-teh", "Lemon Tea", 20000, 4],
+  ["cat-teh", "Lychee Tea", 25000, 4],
+  ["cat-teh", "Peach Tea", 25000, 3],
+  ["cat-teh", "Thai Tea", 22000, 4],
+  ["cat-makanan", "Nasi Goreng Senja", 38000, 4],
+  ["cat-makanan", "Mie Goreng Jawa", 35000, 3],
+  ["cat-makanan", "Chicken Katsu Rice", 42000, 4],
+  ["cat-makanan", "Rice Bowl Cakalang", 40000, 3],
+  ["cat-makanan", "Spaghetti Aglio Olio", 38000, 2],
+  ["cat-makanan", "Toast Telur Keju", 28000, 3],
+  ["cat-snack", "Croissant Butter", 25000, 4],
+  ["cat-snack", "Pain au Chocolat", 28000, 3],
+  ["cat-snack", "Banana Bread", 22000, 3],
+  ["cat-snack", "Kentang Goreng", 25000, 4],
+  ["cat-snack", "Pisang Goreng Keju", 22000, 3],
+  ["cat-snack", "Cireng Rujak", 20000, 2],
+  ["cat-snack", "Donat Gula", 12000, 3],
+  ["cat-retail", "Biji Kopi Arabika Gayo 250g", 95000, 0.6],
+  ["cat-retail", "Biji Kopi Robusta Temanggung 250g", 75000, 0.5],
+  ["cat-retail", "Drip Bag isi 10", 65000, 0.6],
+  ["cat-retail", "Tumbler Kopi Senja", 120000, 0.3],
+];
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+const PRODUCTS = PRODUCT_LIST.map(([categoryId, name, price, popularity], i) => {
+  const cat = CATEGORIES.find((c) => c.id === categoryId)!;
+  return {
+    id: `p-${slug(name)}`,
+    name,
+    sku: `${cat.sku}-${pad(i + 1, 3)}`,
+    categoryId,
+    categoryName: cat.name,
+    price,
+    cost: Math.round((price * cat.costRatio) / 100) * 100,
+    unit: cat.unit,
+    minQty: cat.minQty,
+    popularity,
+  };
+});
+
+const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds: string[] }[] = [
+  { uid: "demo-owner", name: "Raka Pratama", email: "owner@kopisenja.test", role: "owner", storeIds: [] },
+  { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@kopisenja.test", role: "manager", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@kopisenja.test", role: "cashier", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@kopisenja.test", role: "cashier", storeIds: ["store-jks"] },
+  { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@kopisenja.test", role: "cashier", storeIds: ["store-sby"] },
+];
+
+// pola ramai per jam (buka 07.00, tutup 22.00)
+const HOUR_WEIGHTS = [
+  [7, 3], [8, 6], [9, 5], [10, 3], [11, 4], [12, 8], [13, 7], [14, 4],
+  [15, 4], [16, 6], [17, 7], [18, 8], [19, 9], [20, 7], [21, 4],
+] as const;
+
+const PAYMENT_WEIGHTS = [["qris", 55], ["cash", 30], ["debit", 10], ["transfer", 5]] as const;
+const VOID_REASONS = ["Salah input pesanan", "Pelanggan batal", "Double input", "Salah metode bayar"];
+
+// ---------- generate transaksi ----------
+
+interface SeedTx {
+  id: string;
+  number: string;
+  storeId: string;
+  storeName: string;
+  cashierId: string;
+  cashierName: string;
+  items: TransactionItem[];
+  itemCount: number;
+  subtotal: number;
+  discount: number;
+  total: number;
+  totalCost: number;
+  paymentMethod: PaymentMethod;
+  cashReceived?: number;
+  change?: number;
+  status: "completed" | "void";
+  dateKey: string;
+  monthKey: string;
+  hourKey: string;
+  createdAt: Date;
+  voidedAt?: Date;
+  voidedBy?: string;
+  voidReason?: string;
+}
+
+function lastDays(n: number) {
+  const { dateKey } = jakartaKeys();
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const out: { dateKey: string; dow: number }[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const dt = new Date(Date.UTC(y, m - 1, d - i));
+    out.push({ dateKey: dt.toISOString().slice(0, 10), dow: dt.getUTCDay() });
+  }
+  return out;
+}
+
+/** Pembulatan uang tunai ke pecahan yang wajar. */
+function cashReceivedFor(total: number) {
+  const options = [total, Math.ceil(total / 10000) * 10000, Math.ceil(total / 50000) * 50000, Math.ceil(total / 100000) * 100000];
+  return pick(options);
+}
+
+const productWeights = PRODUCTS.map((p) => [p, p.popularity] as const);
+
+function generateTransactions(): SeedTx[] {
+  const days = lastDays(DAYS);
+  const nowHour = Number(jakartaKeys().hourKey);
+  const nowMinute = new Date().getUTCMinutes(); // WIB = UTC+7, menitnya sama
+  const totalWeight = HOUR_WEIGHTS.reduce((a, [, w]) => a + w, 0);
+  const txs: SeedTx[] = [];
+  let idCounter = 0;
+
+  days.forEach(({ dateKey, dow }, dayIndex) => {
+    const isToday = dayIndex === days.length - 1;
+    const isWeekend = dow === 0 || dow === 6;
+    const growth = 0.85 + 0.3 * (dayIndex / Math.max(days.length - 1, 1)); // tren naik pelan
+
+    for (const store of STORES) {
+      const cashier = MEMBERS.find((m) => m.role === "cashier" && m.storeIds.includes(store.id))!;
+      let count = Math.round(22 * store.traffic * (isWeekend ? 1.35 : 1) * growth * (0.8 + rand() * 0.4));
+
+      // hari ini: jam yang sudah lewat penuh, plus jam berjalan sampai menit sekarang
+      const hours = HOUR_WEIGHTS.filter(([h]) => !isToday || h <= nowHour).map(
+        ([h, w]) => [h, isToday && h === nowHour ? (w * nowMinute) / 60 : w] as const,
+      );
+      if (hours.length === 0) continue;
+      if (isToday) count = Math.round((count * hours.reduce((a, [, w]) => a + w, 0)) / totalWeight);
+
+      const dayTxs: SeedTx[] = [];
+      for (let i = 0; i < count; i++) {
+        const hour = weighted(hours.map(([h, w]) => [h, w] as const));
+        const maxMinute = isToday && hour === nowHour ? Math.max(nowMinute - 1, 0) : 59;
+        const createdAt = new Date(`${dateKey}T${pad(hour)}:${pad(randInt(0, maxMinute))}:${pad(randInt(0, 59))}+07:00`);
+
+        // isi keranjang
+        const lineCount = weighted([[1, 50], [2, 30], [3, 15], [4, 5]] as const);
+        const qtyByProduct = new Map<string, number>();
+        for (let l = 0; l < lineCount; l++) {
+          const p = weighted(productWeights);
+          const qty = p.categoryId === "cat-retail" ? 1 : weighted([[1, 80], [2, 17], [3, 3]] as const);
+          qtyByProduct.set(p.id, (qtyByProduct.get(p.id) ?? 0) + qty);
+        }
+        const items: TransactionItem[] = [...qtyByProduct].map(([productId, qty]) => {
+          const p = PRODUCTS.find((x) => x.id === productId)!;
+          return { productId, name: p.name, sku: p.sku, qty, price: p.price, cost: p.cost, subtotal: p.price * qty };
+        });
+
+        const subtotal = items.reduce((a, it) => a + it.subtotal, 0);
+        const discount = rand() < 0.08 ? Math.round((subtotal * 0.1) / 100) * 100 : 0;
+        const total = subtotal - discount;
+        const paymentMethod = weighted(PAYMENT_WEIGHTS);
+        const isVoid = rand() < 0.012;
+
+        const tx: SeedTx = {
+          id: `seed-${pad(++idCounter, 6)}`,
+          number: "", // diisi setelah diurutkan
+          storeId: store.id,
+          storeName: store.name,
+          cashierId: cashier.uid,
+          cashierName: cashier.name,
+          items,
+          itemCount: items.reduce((a, it) => a + it.qty, 0),
+          subtotal,
+          discount,
+          total,
+          totalCost: items.reduce((a, it) => a + it.cost * it.qty, 0),
+          paymentMethod,
+          status: isVoid ? "void" : "completed",
+          dateKey,
+          monthKey: dateKey.slice(0, 7),
+          hourKey: pad(hour),
+          createdAt,
+        };
+        if (paymentMethod === "cash") {
+          tx.cashReceived = cashReceivedFor(total);
+          tx.change = tx.cashReceived - total;
+        }
+        if (isVoid) {
+          tx.voidedAt = new Date(createdAt.getTime() + randInt(2, 15) * 60_000);
+          tx.voidedBy = store.id === "store-bdg" ? "demo-manager-bdg" : "demo-owner";
+          tx.voidReason = pick(VOID_REASONS);
+        }
+        dayTxs.push(tx);
+      }
+
+      // nomor struk urut sesuai jam
+      dayTxs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      dayTxs.forEach((tx, i) => {
+        tx.number = `${store.code}-${dateKey.replaceAll("-", "")}-${pad(i + 1, 4)}`;
+      });
+      txs.push(...dayTxs);
+    }
+  });
+  return txs;
+}
+
+// ---------- ringkasan (logikanya sama dengan checkout + void di pos-service.ts) ----------
+
+interface SummaryAcc {
+  scope: string;
+  period: "day" | "month";
+  key: string;
+  revenue: number;
+  cost: number;
+  grossProfit: number;
+  txCount: number;
+  voidCount: number;
+  itemsSold: number;
+  byPayment: Partial<Record<PaymentMethod, number>>;
+  byHour?: Record<string, number>;
+  products: Record<string, { name: string; qty: number; revenue: number }>;
+}
+
+function buildSummaries(txs: SeedTx[]) {
+  const daily = new Map<string, SummaryAcc>();
+  const monthly = new Map<string, SummaryAcc>();
+
+  const getAcc = (map: Map<string, SummaryAcc>, scope: string, period: "day" | "month", key: string) => {
+    const id = summaryId(scope, key);
+    let acc = map.get(id);
+    if (!acc) {
+      acc = {
+        scope, period, key,
+        revenue: 0, cost: 0, grossProfit: 0, txCount: 0, voidCount: 0, itemsSold: 0,
+        byPayment: {},
+        ...(period === "day" ? { byHour: {} } : {}),
+        products: {},
+      };
+      map.set(id, acc);
+    }
+    return acc;
+  };
+
+  for (const tx of txs) {
+    const targets = [
+      getAcc(daily, tx.storeId, "day", tx.dateKey),
+      getAcc(daily, "ALL", "day", tx.dateKey),
+      getAcc(monthly, tx.storeId, "month", tx.monthKey),
+      getAcc(monthly, "ALL", "month", tx.monthKey),
+    ];
+    for (const acc of targets) {
+      acc.txCount += 1;
+      if (tx.status === "void") {
+        // checkout menambah, void mengurangi -> efek bersihnya nol, cuma voidCount yang naik
+        acc.voidCount += 1;
+        continue;
+      }
+      acc.revenue += tx.total;
+      acc.cost += tx.totalCost;
+      acc.grossProfit += tx.total - tx.totalCost;
+      acc.itemsSold += tx.itemCount;
+      acc.byPayment[tx.paymentMethod] = (acc.byPayment[tx.paymentMethod] ?? 0) + tx.total;
+      if (acc.byHour) acc.byHour[tx.hourKey] = (acc.byHour[tx.hourKey] ?? 0) + tx.total;
+      for (const it of tx.items) {
+        const p = (acc.products[it.productId] ??= { name: it.name, qty: 0, revenue: 0 });
+        p.qty += it.qty;
+        p.revenue += it.subtotal;
+      }
+    }
+  }
+  return { daily, monthly };
+}
+
+/** Cek konsistensi: total per cabang harus sama dengan ALL, dan sama dengan jumlah transaksi. */
+function verify(txs: SeedTx[], daily: Map<string, SummaryAcc>, monthly: Map<string, SummaryAcc>) {
+  const errors: string[] = [];
+  const completedRevenue = txs.filter((t) => t.status === "completed").reduce((a, t) => a + t.total, 0);
+  const sumOf = (map: Map<string, SummaryAcc>, all: boolean) =>
+    [...map.values()].filter((s) => (s.scope === "ALL") === all).reduce((a, s) => a + s.revenue, 0);
+
+  for (const [label, map] of [["harian", daily], ["bulanan", monthly]] as const) {
+    if (sumOf(map, true) !== completedRevenue) errors.push(`Ringkasan ${label} ALL != total transaksi`);
+    if (sumOf(map, false) !== completedRevenue) errors.push(`Ringkasan ${label} per cabang != total transaksi`);
+  }
+  for (const s of daily.values()) {
+    const hourSum = Object.values(s.byHour ?? {}).reduce((a, v) => a + v, 0);
+    const paySum = Object.values(s.byPayment).reduce((a, v) => a + (v ?? 0), 0);
+    if (hourSum !== s.revenue) errors.push(`byHour tidak cocok di ${s.scope}_${s.key}`);
+    if (paySum !== s.revenue) errors.push(`byPayment tidak cocok di ${s.scope}_${s.key}`);
+  }
+  const numbers = new Set(txs.map((t) => t.number));
+  if (numbers.size !== txs.length) errors.push("Ada nomor struk yang dobel");
+  return { errors, completedRevenue };
+}
+
+// ---------- inventory ----------
+
+function generateInventory() {
+  return STORES.flatMap((store) =>
+    PRODUCTS.map((p) => {
+      const low = rand() < 0.12; // ~12% stok menipis supaya widget "stok menipis" ada isinya
+      const qty = low ? randInt(0, p.minQty) : randInt(p.minQty + 5, p.categoryId === "cat-retail" ? 40 : 150);
+      return { store, product: p, qty, isLow: qty <= p.minQty };
+    }),
+  );
+}
+
+/** Restock dan stock opname 2 minggu terakhir, supaya riwayat stok di demo terlihat hidup. */
+function generateRecentMovements(inventory: ReturnType<typeof generateInventory>, now: Date) {
+  const NOTES = ["Kiriman supplier", "Belanja pasar pagi", "Kiriman gudang pusat"];
+  const REASONS = ["rusak saat penyimpanan", "kedaluwarsa", "salah hitung shift malam"];
+  return STORES.flatMap((store) => {
+    const items = inventory.filter((i) => i.store.id === store.id);
+    const actor = MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(store.id)) ?? MEMBERS[0];
+    return Array.from({ length: 10 }, (_, k) => {
+      const inv = items[randInt(0, items.length - 1)];
+      // jam buka toko (07.00–20.59 WIB), 1–14 hari lalu
+      const day = jakartaKeys(new Date(now.getTime() - randInt(1, 14) * 86_400_000)).dateKey;
+      const at = new Date(`${day}T${String(randInt(7, 20)).padStart(2, "0")}:${String(randInt(0, 59)).padStart(2, "0")}:00+07:00`);
+      const isCount = k >= 8;
+      const qtyChange = isCount ? -randInt(1, 3) : randInt(2, 6) * 10;
+      return {
+        storeId: store.id, productId: inv.product.id, productName: inv.product.name,
+        type: isCount ? "adjustment" : "restock", qtyChange,
+        qtyAfter: Math.max(inv.qty + randInt(5, 40), qtyChange > 0 ? qtyChange : 0),
+        note: isCount ? `Stock opname: ${REASONS[k % REASONS.length]}` : NOTES[k % NOTES.length],
+        byUid: actor.uid, byName: actor.name, createdAt: at,
+      };
+    });
+  });
+}
+
+// ---------- main ----------
+
+const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
+
+async function main() {
+  const txs = generateTransactions();
+  const { daily, monthly } = buildSummaries(txs);
+  const inventory = generateInventory();
+  const recentMoves = generateRecentMovements(inventory, new Date());
+  const { errors, completedRevenue } = verify(txs, daily, monthly);
+
+  const writes =
+    1 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
+    inventory.length * 2 + recentMoves.length + txs.length + daily.size + monthly.size;
+
+  console.log(`Bisnis       : Kopi Senja (${BIZ_ID})`);
+  console.log(`Periode      : ${DAYS} hari, sampai ${jakartaKeys().dateKey}`);
+  console.log(`Transaksi    : ${txs.length} (${txs.filter((t) => t.status === "void").length} void)`);
+  console.log(`Omzet bersih : ${rupiah(completedRevenue)}`);
+  for (const s of STORES) {
+    const rev = [...monthly.values()].filter((m) => m.scope === s.id).reduce((a, m) => a + m.revenue, 0);
+    console.log(`  ${s.code}        : ${rupiah(rev)}`);
+  }
+  console.log(`Stok menipis : ${inventory.filter((i) => i.isLow).length} dari ${inventory.length}`);
+  console.log(`Perkiraan write: ${writes}${RESET ? " (+ penghapusan data lama)" : ""}`);
+
+  if (errors.length) {
+    console.error("\nCek konsistensi GAGAL:\n- " + errors.join("\n- "));
+    process.exit(1);
+  }
+  console.log("Cek konsistensi: OK");
+
+  if (DRY_RUN) {
+    console.log("\n--dry-run: tidak ada yang ditulis.");
+    return;
+  }
+
+  const password = process.env.DEMO_PASSWORD;
+  if (!password || password.length < 6) {
+    throw new Error("Set env DEMO_PASSWORD (minimal 6 karakter) untuk akun demo.");
+  }
+  const usingEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+  if (usingEmulator && !process.env.FIREBASE_PROJECT_ID) {
+    throw new Error("Pakai emulator? Set juga FIREBASE_PROJECT_ID.");
+  }
+
+  initializeApp(
+    usingEmulator
+      ? { projectId: process.env.FIREBASE_PROJECT_ID }
+      : { credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID },
+  );
+  const db = getFirestore();
+  const auth = getAuth();
+  const bizRef = db.doc(`pos_businesses/${BIZ_ID}`);
+
+  if (RESET) {
+    console.log("\nMenghapus data demo lama...");
+    await db.recursiveDelete(bizRef);
+  }
+
+  // akun login demo
+  for (const m of MEMBERS) {
+    try {
+      await auth.updateUser(m.uid, { email: m.email, password, displayName: m.name });
+    } catch (e) {
+      if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
+      await auth.createUser({ uid: m.uid, email: m.email, password, displayName: m.name });
+    }
+  }
+
+  const writer = db.bulkWriter();
+  let done = 0;
+  writer.onWriteResult(() => {
+    if (++done % 500 === 0) console.log(`  ${done}/${writes} dokumen...`);
+  });
+  const ts = (d: Date) => Timestamp.fromDate(d);
+  const now = new Date();
+  const openingStockAt = new Date(`${lastDays(DAYS)[0].dateKey}T06:00:00+07:00`);
+
+  writer.set(bizRef, {
+    name: "Kopi Senja",
+    ownerId: "demo-owner",
+    currency: "IDR",
+    timezone: "Asia/Jakarta",
+    createdAt: ts(openingStockAt),
+  });
+
+  for (const m of MEMBERS) {
+    writer.set(bizRef.collection("members").doc(m.uid), {
+      name: m.name, email: m.email, role: m.role, storeIds: m.storeIds, active: true,
+    });
+  }
+
+  for (const s of STORES) {
+    writer.set(bizRef.collection("stores").doc(s.id), {
+      name: s.name, code: s.code, city: s.city, address: s.address, active: true, createdAt: ts(openingStockAt),
+    });
+  }
+
+  CATEGORIES.forEach((c, i) => {
+    writer.set(bizRef.collection("categories").doc(c.id), { name: c.name, sortOrder: i + 1 });
+  });
+
+  for (const p of PRODUCTS) {
+    writer.set(bizRef.collection("products").doc(p.id), {
+      name: p.name, sku: p.sku, categoryId: p.categoryId, categoryName: p.categoryName,
+      price: p.price, cost: p.cost, unit: p.unit, active: true, updatedAt: ts(now),
+    });
+  }
+
+  // stok saat ini + satu log "stok awal" per item
+  for (const inv of inventory) {
+    writer.set(bizRef.collection("inventory").doc(inventoryId(inv.store.id, inv.product.id)), {
+      storeId: inv.store.id, productId: inv.product.id, productName: inv.product.name, sku: inv.product.sku,
+      qty: inv.qty, minQty: inv.product.minQty, isLow: inv.isLow, updatedAt: ts(now),
+    });
+    writer.set(bizRef.collection("stockMovements").doc(), {
+      storeId: inv.store.id, productId: inv.product.id, productName: inv.product.name,
+      type: "restock", qtyChange: inv.qty, qtyAfter: inv.qty, note: "Stok awal (data demo)",
+      byUid: "demo-owner", byName: "Raka Pratama", createdAt: ts(openingStockAt),
+    });
+  }
+
+  for (const m of recentMoves) {
+    const { createdAt, ...rest } = m;
+    writer.set(bizRef.collection("stockMovements").doc(), { ...rest, createdAt: ts(createdAt) });
+  }
+
+  for (const t of txs) {
+    const { id, createdAt, voidedAt, ...rest } = t;
+    const data: Record<string, unknown> = { ...rest, createdAt: ts(createdAt) };
+    if (voidedAt) data.voidedAt = ts(voidedAt);
+    for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
+    writer.set(bizRef.collection("transactions").doc(id), data);
+  }
+
+  for (const [id, s] of daily) writer.set(bizRef.collection("dailySummaries").doc(id), { ...s, updatedAt: ts(now) });
+  for (const [id, s] of monthly) writer.set(bizRef.collection("monthlySummaries").doc(id), { ...s, updatedAt: ts(now) });
+
+  await writer.close();
+
+  console.log(`\nSelesai: ${done} dokumen ditulis.`);
+  console.log("Akun demo (password dari DEMO_PASSWORD):");
+  for (const m of MEMBERS) console.log(`  ${m.role.padEnd(8)} ${m.email}`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

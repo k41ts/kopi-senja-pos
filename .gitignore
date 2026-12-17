@@ -39,3 +39,19 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Claude / tooling
+.claude/
+claude/
+CLAUDE.md
+CLAUDE.local.md
+graphify-out/
+.taste-skill/
+
+# Firebase
+service-account*.json
+*-firebase-adminsdk-*.json
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+!.env.example

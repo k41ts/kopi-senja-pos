@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Semua demo lain (booking_, inv_, dst.) taruh di blok match terpisah di file ini.
+
+    match /pos_businesses/{bizId} {
+
+      function memberPath() {
+        return /databases/$(database)/documents/pos_businesses/$(bizId)/members/$(request.auth.uid);
+      }
+      // member yang dinonaktifkan owner langsung kehilangan akses ke semua data
+      function isMember() {
+        return request.auth != null && exists(memberPath()) && get(memberPath()).data.active == true;
+      }
+      function member() {
+        return get(memberPath()).data;
+      }
+      function isOwner() {
+        return isMember() && member().role == 'owner';
+      }
+      function isManagerUp() {
+        return isMember() && member().role in ['owner', 'manager'];
+      }
+      function canAccessStore(storeId) {
+        return isMember() && (member().role == 'owner' || storeId in member().storeIds);
+      }
+
+      allow read: if isMember();
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isOwner();
+
+      function invitePath() {
+        return /databases/$(database)/documents/pos_businesses/$(bizId)/invites/$(request.auth.token.email.lower());
+      }
+      function memberFields() {
+        return ['name', 'email', 'role', 'storeIds', 'active'];
+      }
+
+      match /members/{uid} {
+        // baca dokumen sendiri selalu boleh, supaya akun nonaktif tahu statusnya
+        allow read: if isMember() || (request.auth != null && request.auth.uid == uid);
+
+        // owner menambah/mengubah manager & kasir, tidak pernah membuat owner lain
+        allow create: if isOwner()
+          && request.resource.data.role in ['manager', 'cashier']
+          && request.resource.data.keys().hasOnly(memberFields());
+        // owner tidak boleh menurunkan role atau menonaktifkan dirinya sendiri (bisa terkunci)
+        allow update: if isOwner() && (
+          uid == request.auth.uid
+            ? request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+            : resource.data.role != 'owner'
+              && request.resource.data.role in ['manager', 'cashier']
+              && request.resource.data.keys().hasOnly(memberFields())
+        );
+        allow delete: if false; // nonaktifkan saja, riwayat transaksi tetap menunjuk ke orangnya
+
+        // bootstrap: pemilik bisnis membuat dokumen member dirinya sendiri
+        allow create: if request.auth != null
+          && request.auth.uid == uid
+          && get(/databases/$(database)/documents/pos_businesses/$(bizId)).data.ownerId == uid
+          && request.resource.data.role == 'owner';
+
+        // klaim undangan: isi harus persis sama dengan undangan untuk email yang sedang login.
+        // Catatan produksi: tambahkan request.auth.token.email_verified == true
+        // supaya undangan tidak bisa diambil orang yang mendaftar duluan dengan email itu.
+        allow create: if request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.email != null
+          && exists(invitePath())
+          && request.resource.data.keys().hasOnly(memberFields())
+          && request.resource.data.email == request.auth.token.email.lower()
+          && request.resource.data.name == get(invitePath()).data.name
+          && request.resource.data.role == get(invitePath()).data.role
+          && request.resource.data.storeIds == get(invitePath()).data.storeIds
+          && request.resource.data.active == true;
+      }
+
+      match /invites/{email} {
+        allow read: if isOwner() || (request.auth != null && request.auth.token.email.lower() == email);
+        allow create, update: if isOwner()
+          && request.resource.data.email == email
+          && request.resource.data.role in ['manager', 'cashier']
+          && request.resource.data.storeIds is list
+          && request.resource.data.storeIds.size() > 0
+          && request.resource.data.invitedBy == request.auth.uid;
+        // owner membatalkan, atau yang diundang menghapusnya saat klaim (dalam batch yang sama)
+        allow delete: if isOwner()
+          || (request.auth != null
+              && request.auth.token.email.lower() == email
+              && existsAfter(/databases/$(database)/documents/pos_businesses/$(bizId)/members/$(request.auth.uid)));
+      }
+
+      match /stores/{storeId} {
+        allow read: if isMember();
+        // id tidak boleh berisi "_" (dipakai pemisah id stok/ringkasan) dan kode masuk nomor struk
+        allow create: if isOwner()
+          && !storeId.matches('.*_.*')
+          && request.resource.data.code.matches('^[A-Z]{3}$');
+        allow update: if isOwner() && request.resource.data.code == resource.data.code;
+        allow delete: if false;
+      }
+
+      match /categories/{id} {
+        allow read: if isMember();
+        allow write: if isOwner(); // sama dengan produk: katalog berlaku di semua cabang
+      }
+
+      match /products/{id} {
+        allow read: if isMember();
+        // harga berlaku di semua cabang, jadi hanya owner yang boleh mengubah katalog
+        allow write: if isOwner();
+      }
+
+      match /inventory/{invId} {
+        // id = {storeId}_{productId}; kalau dokumen belum ada, cabang diambil dari id
+        allow read: if canAccessStore(resource == null ? invId.split('_')[0] : resource.data.storeId);
+        // kasir perlu update qty saat checkout
+        allow update: if canAccessStore(resource.data.storeId)
+          && request.resource.data.storeId == resource.data.storeId
+          && request.resource.data.qty >= 0;
+        allow create: if isManagerUp() && canAccessStore(request.resource.data.storeId);
+        allow delete: if isManagerUp() && canAccessStore(resource.data.storeId);
+      }
+
+      match /stockMovements/{id} {
+        allow read: if canAccessStore(resource.data.storeId);
+        allow create: if canAccessStore(request.resource.data.storeId)
+          && request.resource.data.byUid == request.auth.uid
+          && (request.resource.data.type in ['sale']
+              || (isManagerUp() && request.resource.data.type in ['void', 'restock', 'adjustment', 'transfer_in', 'transfer_out']));
+        allow update, delete: if false; // log audit, tidak boleh diubah
+      }
+
+      match /transactions/{id} {
+        allow read: if canAccessStore(resource.data.storeId);
+        allow create: if canAccessStore(request.resource.data.storeId)
+          && request.resource.data.cashierId == request.auth.uid
+          && request.resource.data.status == 'completed'
+          && request.resource.data.total >= 0;
+        // void hanya manager/owner, dan hanya field void yang boleh berubah
+        allow update: if isManagerUp()
+          && canAccessStore(resource.data.storeId)
+          && resource.data.status == 'completed'
+          && request.resource.data.status == 'void'
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'voidedAt', 'voidedBy', 'voidedByName', 'voidReason']);
+        allow delete: if false;
+      }
+
+      match /shifts/{id} {
+        allow read: if canAccessStore(resource.data.storeId);
+        allow create: if canAccessStore(request.resource.data.storeId)
+          && request.resource.data.cashierId == request.auth.uid;
+        allow update: if canAccessStore(resource.data.storeId)
+          && (resource.data.cashierId == request.auth.uid || isManagerUp());
+        allow delete: if false;
+      }
+
+      // id dokumen = {scope}_{key}. scope = storeId atau "ALL".
+      // Saat dokumen belum ada (resource == null), scope diambil dari id.
+      function summaryScope(summaryId) {
+        return resource == null ? summaryId.split('_')[0] : resource.data.scope;
+      }
+      function canReadSummary(summaryId) {
+        return isOwner()
+          || (summaryScope(summaryId) != 'ALL' && canAccessStore(summaryScope(summaryId)));
+      }
+      function canWriteSummary(summaryId) {
+        // kasir boleh increment ringkasan "ALL" saat checkout, tapi tidak boleh membacanya
+        return isMember()
+          && (summaryId.split('_')[0] == 'ALL' || canAccessStore(summaryId.split('_')[0]))
+          && request.resource.data.scope == summaryId.split('_')[0];
+      }
+
+      match /dailySummaries/{summaryId} {
+        allow read: if canReadSummary(summaryId);
+        allow create, update: if canWriteSummary(summaryId);
+        allow delete: if false;
+      }
+
+      match /monthlySummaries/{summaryId} {
+        allow read: if canReadSummary(summaryId);
+        allow create, update: if canWriteSummary(summaryId);
+        allow delete: if false;
+      }
+    }
+  }
+}
