@@ -158,6 +158,107 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // pengaturan usaha (nama di struk, pajak, service, rekening): semua member baca, owner ubah
+      match /settings/{id} {
+        allow read: if isMember();
+        allow write: if isOwner()
+          && request.resource.data.taxRate is number && request.resource.data.taxRate >= 0 && request.resource.data.taxRate <= 30
+          && request.resource.data.serviceRate is number && request.resource.data.serviceRate >= 0 && request.resource.data.serviceRate <= 20;
+      }
+
+      // pelanggan dipakai bersama semua cabang. Kasir boleh menambah & mengubah data kontak.
+      // Angka belanja hanya berubah bersama transaksinya (lastTxId) di tulisan yang sama:
+      // naik sebesar omzet bersih saat transaksi baru dibuat, turun sebesar itu saat transaksi di-void.
+      function txPath(txId) {
+        return /databases/$(database)/documents/pos_businesses/$(bizId)/transactions/$(txId);
+      }
+      function netOf(t) {
+        return t.total - t.get('tax', 0) - t.get('service', 0);
+      }
+      function statsMatchSale(customerId) {
+        let txId = request.resource.data.lastTxId;
+        let t = getAfter(txPath(txId)).data;
+        return !exists(txPath(txId)) && t.customerId == customerId && t.status == 'completed'
+          && request.resource.data.totalSpent == resource.data.totalSpent + netOf(t)
+          && request.resource.data.visitCount == resource.data.visitCount + 1;
+      }
+      function statsMatchVoid(customerId) {
+        let txId = request.resource.data.lastTxId;
+        let before = get(txPath(txId)).data;
+        return before.customerId == customerId && before.status == 'completed'
+          && getAfter(txPath(txId)).data.status == 'void'
+          && request.resource.data.totalSpent == resource.data.totalSpent - netOf(before)
+          && request.resource.data.visitCount == resource.data.visitCount - 1;
+      }
+      match /customers/{customerId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'note', 'totalSpent', 'visitCount', 'createdAt'])
+          && request.resource.data.totalSpent == 0 && request.resource.data.visitCount == 0;
+        allow update: if isMember() && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'email', 'note'])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalSpent', 'visitCount', 'lastVisitAt', 'lastTxId'])
+              && request.resource.data.lastTxId is string
+              && (statsMatchSale(customerId) || statsMatchVoid(customerId)))
+        );
+        allow delete: if false;
+      }
+
+      match /suppliers/{id} {
+        allow read: if isManagerUp();
+        allow create, update: if isManagerUp() && request.resource.data.name is string && request.resource.data.name.size() > 0;
+        allow delete: if false;
+      }
+
+      // pesanan pembelian per cabang. Penerimaan barang menambah stok cabang itu.
+      match /purchaseOrders/{id} {
+        allow read: if isManagerUp() && canAccessStore(resource.data.storeId);
+        allow create: if isManagerUp() && canAccessStore(request.resource.data.storeId)
+          && request.resource.data.status in ['draft', 'ordered']
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isManagerUp() && canAccessStore(resource.data.storeId)
+          && request.resource.data.storeId == resource.data.storeId
+          && resource.data.status in ['draft', 'ordered']
+          && request.resource.data.status in ['draft', 'ordered', 'received', 'cancelled'];
+        allow delete: if false;
+      }
+
+      // transfer: cabang asal mengirim, cabang tujuan menerima, cabang asal boleh membatalkan selama belum diterima
+      match /transfers/{id} {
+        allow read: if isManagerUp() && (canAccessStore(resource.data.fromStoreId) || canAccessStore(resource.data.toStoreId));
+        allow create: if isManagerUp() && canAccessStore(request.resource.data.fromStoreId)
+          && request.resource.data.fromStoreId != request.resource.data.toStoreId
+          && request.resource.data.status == 'sent'
+          && request.resource.data.sentBy == request.auth.uid;
+        allow update: if isManagerUp() && resource.data.status == 'sent' && (
+          (canAccessStore(resource.data.toStoreId)
+            && request.resource.data.status == 'received'
+            && request.resource.data.receivedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'receivedBy', 'receivedByName', 'receivedAt']))
+          || (canAccessStore(resource.data.fromStoreId)
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']))
+        );
+        allow delete: if false;
+      }
+
+      // penawaran: manager/owner membuat; kasir boleh membacanya dan menjadikannya transaksi di kasir
+      match /quotations/{id} {
+        allow read: if canAccessStore(resource.data.storeId);
+        allow create: if isManagerUp() && canAccessStore(request.resource.data.storeId)
+          && request.resource.data.status == 'draft'
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if canAccessStore(resource.data.storeId)
+          && request.resource.data.storeId == resource.data.storeId
+          && resource.data.status != 'converted'
+          && (
+            (isManagerUp() && request.resource.data.status in ['draft', 'sent', 'accepted', 'rejected'])
+            || (request.resource.data.status == 'converted'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'txId', 'txNumber', 'convertedAt']))
+          );
+        allow delete: if false;
+      }
+
       // id dokumen = {scope}_{key}. scope = storeId atau "ALL".
       // Saat dokumen belum ada (resource == null), scope diambil dari id.
       function summaryScope(summaryId) {

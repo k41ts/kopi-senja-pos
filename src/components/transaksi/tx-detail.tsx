@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { TxRow } from "@/components/dashboard/use-dashboard-data";
 import { db, BIZ_ID } from "@/lib/firebase";
 import { jamWib, longDate, num, rupiah } from "@/lib/format";
+import { netOf } from "@/lib/pos/charges";
 import { PAYMENT_LABEL } from "@/lib/pos/dashboard";
 import { PosError, voidTransaction } from "@/lib/pos/pos-service";
 import type { Member } from "@/lib/pos/types";
@@ -49,7 +50,7 @@ function VoidForm({ tx, member, uid, onDone, onCancel }: { tx: TxRow; member: Me
     <form onSubmit={submit} className="rounded-md border border-[#f3c9c6] bg-[#fff8f7] p-4">
       <p className="font-medium">Batalkan {tx.number}?</p>
       <p className="mt-1 text-muted">
-        Stok {num(tx.itemCount)} item dikembalikan ke cabang, dan omzet {longDate(tx.dateKey)} berkurang {rupiah(tx.total)}. Ini
+        Stok {num(tx.itemCount)} item dikembalikan ke cabang, dan omzet {longDate(tx.dateKey)} berkurang {rupiah(netOf(tx))}. Ini
         tidak bisa diurungkan.
       </p>
       <label htmlFor="void-reason" className="mt-3 block font-medium">
@@ -160,6 +161,12 @@ export function TxDetail({
           <dd>{tx.cashierName}</dd>
           <dt className="text-muted">Bayar</dt>
           <dd>{PAYMENT_LABEL[tx.paymentMethod]}</dd>
+          {tx.customerName && (
+            <>
+              <dt className="text-muted">Pelanggan</dt>
+              <dd>{tx.customerName}</dd>
+            </>
+          )}
         </dl>
 
         <table className="num mt-5 w-full">
@@ -196,6 +203,20 @@ export function TxDetail({
               <dd>−{rupiah(tx.discount)}</dd>
             </div>
           )}
+          {!!tx.service && (
+            <div className="flex justify-between">
+              <dt className="text-muted">Service {tx.serviceRate}%</dt>
+              <dd>{rupiah(tx.service)}</dd>
+            </div>
+          )}
+          {!!tx.tax && (
+            <div className="flex justify-between">
+              <dt className="text-muted">
+                {tx.taxName ?? "Pajak"} {tx.taxRate}%
+              </dt>
+              <dd>{rupiah(tx.tax)}</dd>
+            </div>
+          )}
           <div className="flex items-baseline justify-between">
             <dt className="font-medium">Total</dt>
             <dd className={`text-xl font-bold ${tx.status === "void" ? "text-muted line-through" : ""}`}>{rupiah(tx.total)}</dd>
@@ -215,7 +236,7 @@ export function TxDetail({
           {member.role !== "cashier" && tx.status === "completed" && (
             <div className="flex justify-between">
               <dt className="text-muted">Laba kotor</dt>
-              <dd>{rupiah(tx.total - tx.totalCost)}</dd>
+              <dd>{rupiah(netOf(tx) - tx.totalCost)}</dd>
             </div>
           )}
         </dl>

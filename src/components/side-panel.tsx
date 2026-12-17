@@ -138,7 +138,8 @@ export function SearchBox({ id, value, onChange, placeholder }: { id: string; va
   );
 }
 
-export const inputCls = "h-10 w-full rounded-md border border-control bg-surface px-3 outline-none focus:border-ink aria-[invalid=true]:border-negative";
+export const inputCls =
+  "h-10 w-full rounded-md border border-control bg-surface px-3 outline-none focus:border-ink aria-[invalid=true]:border-negative disabled:border-border disabled:bg-raised disabled:text-muted";
 export const primaryBtn =
   "h-10 rounded-md bg-ink px-4 font-medium text-white transition-opacity hover:opacity-90 active:opacity-80 disabled:opacity-60";
 export const secondaryBtn = "h-10 rounded-md border border-control bg-surface px-3 font-medium hover:border-ink disabled:opacity-60";

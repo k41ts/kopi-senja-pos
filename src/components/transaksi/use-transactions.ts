@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { Loadable, TxRow } from "@/components/dashboard/use-dashboard-data";
 import { BIZ_ID, db } from "@/lib/firebase";
 import type { PaymentMethod, SaleTransaction } from "@/lib/pos/types";
+import { netOf } from "@/lib/pos/charges";
 
 /**
  * Semua transaksi satu hari (WIB), live. Satu kedai ramai ±100 struk/hari per cabang,
@@ -50,14 +51,16 @@ export function filterTransactions(rows: TxRow[], f: TxFilter) {
       (!q ||
         t.number.toLowerCase().includes(q) ||
         t.cashierName.toLowerCase().includes(q) ||
+        (t.customerName ?? "").toLowerCase().includes(q) ||
         t.items.some((i) => i.name.toLowerCase().includes(q))),
   );
 }
 
 export function dayStats(rows: TxRow[]) {
   const done = rows.filter((t) => t.status === "completed");
-  const revenue = done.reduce((a, t) => a + t.total, 0);
-  return { revenue, receipts: done.length, voids: rows.length - done.length, voidValue: rows.filter((t) => t.status === "void").reduce((a, t) => a + t.total, 0) };
+  // omzet bersih: tanpa pajak & service, sama dengan angka di dashboard dan laporan
+  const revenue = done.reduce((a, t) => a + netOf(t), 0);
+  return { revenue, receipts: done.length, voids: rows.length - done.length, voidValue: rows.filter((t) => t.status === "void").reduce((a, t) => a + netOf(t), 0) };
 }
 
 export function itemSummary(t: SaleTransaction) {

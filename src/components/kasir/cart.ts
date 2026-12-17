@@ -1,3 +1,4 @@
+import { charges } from "@/lib/pos/charges";
 import type { PaymentMethod } from "@/lib/pos/types";
 import type { ProductRow } from "./use-catalog";
 
@@ -21,11 +22,13 @@ export function priceLines(lines: CartLine[], products: ProductRow[], stock: Map
   });
 }
 
+export type Rates = { serviceRate: number; taxRate: number; taxName: string };
+export const NO_RATES: Rates = { serviceRate: 0, taxRate: 0, taxName: "Pajak" };
+
 /** Sama persis dengan hitungan di checkout(), supaya angka di layar = angka di struk. */
-export function cartTotals(lines: PricedLine[], discountInput: number) {
+export function cartTotals(lines: PricedLine[], discountInput: number, rates: Rates = NO_RATES) {
   const subtotal = lines.reduce((a, l) => a + l.subtotal, 0);
-  const discount = Math.min(Math.max(Math.round(discountInput), 0), subtotal);
-  return { subtotal, discount, total: subtotal - discount, items: lines.reduce((a, l) => a + l.qty, 0) };
+  return { ...charges(subtotal, discountInput, rates), items: lines.reduce((a, l) => a + l.qty, 0) };
 }
 
 /** Pilihan uang tunai yang umum: uang pas, lalu dibulatkan ke pecahan berikutnya. */

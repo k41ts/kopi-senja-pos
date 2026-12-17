@@ -22,8 +22,9 @@
 import { applicationDefault, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
+import { DEFAULT_SETTINGS } from "../src/lib/pos/charges";
 import { inventoryId, jakartaKeys, summaryId } from "../src/lib/pos/pos-service";
-import type { PaymentMethod, Role, TransactionItem } from "../src/lib/pos/types";
+import type { PaymentMethod, Quotation, Role, TransactionItem } from "../src/lib/pos/types";
 
 // ---------- opsi ----------
 
@@ -423,6 +424,187 @@ function generateRecentMovements(inventory: ReturnType<typeof generateInventory>
   });
 }
 
+// ---------- pelanggan, supplier, pembelian, transfer, penawaran ----------
+// RNG terpisah: menambah data ini tidak menggeser transaksi yang sudah dihasilkan di atas.
+
+const rx = mulberry32(7);
+const rxInt = (min: number, max: number) => min + Math.floor(rx() * (max - min + 1));
+const rxPick = <T>(arr: readonly T[]) => arr[Math.floor(rx() * arr.length)];
+
+const CUSTOMER_NAMES = [
+  "Andi Wijaya", "Siti Rahmawati", "Budi Santoso", "Dewi Lestari", "Rizky Ramadhan", "Nadia Putri", "Fajar Hidayat",
+  "Ayu Kartika", "Agus Setiawan", "Maya Sari", "Hendra Gunawan", "Intan Permata", "Yoga Pratama", "Citra Maharani",
+  "Reza Firmansyah", "Wulan Septiani", "Ilham Maulana", "Fitri Handayani", "Dodi Kurniawan", "Rina Marlina",
+  "Arif Rahman", "Lia Amelia", "Taufik Hidayah", "Sari Indah", "Bagus Wicaksono", "Novi Anggraeni", "Eko Prasetyo",
+  "Tari Kusuma", "Gilang Saputra", "Mega Puspita", "Hana Safitri", "Yusuf Alamsyah", "Dian Paramitha", "Fikri Akbar",
+  "Laras Ayuningtyas", "Kevin Tanoto",
+];
+const NOTES = ["Less sugar", "Selalu minta es sedikit", "Kantor sebelah, pesan rutin", "Suka oat milk", "", "", "", ""];
+
+interface SeedCustomer { id: string; name: string; phone: string; email: string; note: string; home: string; weight: number;
+  totalSpent: number; visitCount: number; lastVisitAt?: Date; createdAt: Date }
+
+const SUPPLIERS = [
+  { id: "sup-gayo", name: "CV Kopi Gayo Nusantara", contact: "Pak Iwan", address: "Takengon, Aceh Tengah", note: "Biji kopi arabika & robusta" },
+  { id: "sup-bakery", name: "Roti Ibu Ani Bakery", contact: "Bu Ani", address: "Jl. Cihampelas, Bandung", note: "Croissant, pain au chocolat, banana bread, donat" },
+  { id: "sup-susu", name: "Susu Segar Lembang", contact: "Pak Ujang", address: "Lembang, Bandung Barat", note: "Susu segar & UHT" },
+  { id: "sup-aren", name: "UD Gula Aren Lebak", contact: "Bu Eti", address: "Rangkasbitung, Lebak", note: "Gula aren cair" },
+  { id: "sup-kemasan", name: "Toko Kemasan Sinar Jaya", contact: "Koh Ahong", address: "Pasar Pagi, Jakarta Barat", note: "Cup, lid, sedotan, paper bag" },
+] as const;
+
+const P = (name: string) => PRODUCTS.find((p) => p.name === name)!;
+const storeOf = (id: string) => STORES.find((s) => s.id === id)!;
+const managerOf = (storeId: string) => MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(storeId)) ?? MEMBERS[0];
+const docNo = (prefix: string, code: string, d: Date, n: number) => `${prefix}-${code}-${jakartaKeys(d).dateKey.replaceAll("-", "")}-${"K7M3Q9"[n % 6]}${"P2X4R8"[(n * 5) % 6]}${n + 2}`;
+const atDay = (now: Date, daysAgo: number, hour: number) => new Date(`${jakartaKeys(new Date(now.getTime() - daysAgo * 86_400_000)).dateKey}T${pad(hour)}:${pad(rxInt(0, 59))}:00+07:00`);
+
+function generateExtras(txs: SeedTx[], inventory: ReturnType<typeof generateInventory>, now: Date) {
+  // pelanggan: sebagian kecil pelanggan sering datang, sisanya sesekali; 80% belanja di cabang "rumahnya"
+  const firstDay = new Date(`${lastDays(DAYS)[0].dateKey}T07:00:00+07:00`);
+  const customers: SeedCustomer[] = CUSTOMER_NAMES.map((name, i) => ({
+    id: `cust-${pad(i + 1, 3)}`, name,
+    phone: `0812${pad(rxInt(1000, 9999), 4)}${pad(rxInt(1000, 9999), 4)}`,
+    email: i % 3 === 0 ? `${slug(name).replace("-", ".")}@contoh.example` : "",
+    note: rxPick(NOTES), home: STORES[i % STORES.length].id, weight: i < 8 ? 6 : i < 20 ? 2 : 1,
+    totalSpent: 0, visitCount: 0, createdAt: firstDay,
+  }));
+  for (const t of txs) {
+    if (rx() > 0.2) continue;
+    const pool = customers.filter((c) => (rx() < 0.8 ? c.home === t.storeId : c.home !== t.storeId));
+    const total = pool.reduce((a, c) => a + c.weight, 0);
+    let r = rx() * total;
+    const c = pool.find((x) => (r -= x.weight) < 0) ?? pool[0];
+    (t as SeedTx & { customerId?: string; customerName?: string }).customerId = c.id;
+    (t as SeedTx & { customerName?: string }).customerName = c.name;
+    if (t.status !== "completed") continue;
+    c.totalSpent += t.total; // seed tidak memakai pajak, jadi total = omzet bersih
+    c.visitCount += 1;
+    if (!c.lastVisitAt || t.createdAt > c.lastVisitAt) c.lastVisitAt = t.createdAt;
+    if (t.createdAt < c.createdAt) c.createdAt = t.createdAt;
+  }
+  for (const c of customers) {
+    const first = txs.filter((t) => (t as { customerId?: string }).customerId === c.id).map((t) => t.createdAt).sort((a, b) => +a - +b)[0];
+    c.createdAt = first ?? atDay(now, rxInt(1, 20), 10);
+  }
+
+  const invQty = (storeId: string, productId: string) => inventory.find((i) => i.store.id === storeId && i.product.id === productId)?.qty ?? 0;
+  const movements: Record<string, unknown>[] = [];
+  const move = (storeId: string, name: string, type: string, qtyChange: number, refId: string, note: string, at: Date, by: { uid: string; name: string }) => {
+    const p = P(name);
+    movements.push({ storeId, productId: p.id, productName: p.name, type, qtyChange, qtyAfter: Math.max(invQty(storeId, p.id), qtyChange), refId, note, byUid: by.uid, byName: by.name, createdAt: at });
+  };
+
+  // pesanan pembelian
+  type PoSpec = { storeId: string; sup: (typeof SUPPLIERS)[number]; items: [string, number][]; status: "draft" | "ordered" | "received" | "cancelled"; daysAgo: number; note: string };
+  const poSpecs: PoSpec[] = [
+    { storeId: "store-bdg", sup: SUPPLIERS[0], items: [["Biji Kopi Arabika Gayo 250g", 24], ["Biji Kopi Robusta Temanggung 250g", 24]], status: "received", daysAgo: 12, note: "" },
+    { storeId: "store-jks", sup: SUPPLIERS[1], items: [["Croissant Butter", 40], ["Pain au Chocolat", 30], ["Banana Bread", 30]], status: "received", daysAgo: 3, note: "Kirim sebelum jam 7 pagi" },
+    { storeId: "store-bdg", sup: SUPPLIERS[1], items: [["Croissant Butter", 30], ["Donat Gula", 40]], status: "cancelled", daysAgo: 9, note: "" },
+    { storeId: "store-sby", sup: SUPPLIERS[0], items: [["Biji Kopi Arabika Gayo 250g", 12]], status: "ordered", daysAgo: 1, note: "Bayar transfer setelah barang sampai" },
+    { storeId: "store-jks", sup: SUPPLIERS[1], items: [["Croissant Butter", 40], ["Donat Gula", 50]], status: "draft", daysAgo: 0, note: "" },
+  ];
+  const purchaseOrders = poSpecs.map((spec, n) => {
+    const store = storeOf(spec.storeId);
+    const by = managerOf(spec.storeId);
+    const createdAt = atDay(now, spec.daysAgo + (spec.status === "received" ? 2 : 0), 9);
+    const id = `po-seed-${n + 1}`;
+    const items = spec.items.map(([name, qty]) => ({ productId: P(name).id, name, sku: P(name).sku, qty, cost: P(name).cost }));
+    const doc: Record<string, unknown> = {
+      number: docNo("PO", store.code, createdAt, n), storeId: store.id, storeName: store.name, supplierId: spec.sup.id, supplierName: spec.sup.name,
+      items, total: items.reduce((a, i) => a + i.qty * i.cost, 0), status: spec.status, note: spec.note,
+      createdBy: by.uid, createdByName: by.name, createdAt,
+    };
+    if (spec.status !== "draft") doc.orderedAt = createdAt;
+    if (spec.status === "cancelled") doc.cancelledAt = atDay(now, spec.daysAgo, 11);
+    if (spec.status === "received") {
+      const at = atDay(now, spec.daysAgo, 8);
+      Object.assign(doc, { receivedAt: at, receivedBy: by.uid, receivedByName: by.name });
+      for (const [name, qty] of spec.items) move(store.id, name, "restock", qty, id, `Terima ${doc.number} dari ${spec.sup.name}`, at, by);
+    }
+    return { id, doc };
+  });
+
+  // transfer antar cabang: satu sudah diterima, satu masih di jalan
+  type TrfSpec = { from: string; to: string; items: [string, number][]; status: "sent" | "received"; daysAgo: number; note: string };
+  const trfSpecs: TrfSpec[] = [
+    { from: "store-jks", to: "store-bdg", items: [["Biji Kopi Arabika Gayo 250g", 6]], status: "received", daysAgo: 6, note: "Stok Bandung habis untuk pesanan reseller" },
+    { from: "store-sby", to: "store-jks", items: [["Banana Bread", 8], ["Pain au Chocolat", 6]], status: "sent", daysAgo: 0, note: "Dibawa kurir instan" },
+  ];
+  const transfers = trfSpecs.map((spec, n) => {
+    const from = storeOf(spec.from), to = storeOf(spec.to);
+    const sender = managerOf(spec.from), receiver = managerOf(spec.to);
+    const sentAt = atDay(now, spec.daysAgo, spec.daysAgo ? 10 : 8);
+    const id = `trf-seed-${n + 1}`;
+    const number = docNo("TRF", from.code, sentAt, n);
+    const items = spec.items.map(([name, qty]) => ({ productId: P(name).id, name, sku: P(name).sku, qty }));
+    const doc: Record<string, unknown> = {
+      number, fromStoreId: from.id, fromStoreName: from.name, toStoreId: to.id, toStoreName: to.name, items,
+      itemCount: items.reduce((a, i) => a + i.qty, 0), status: spec.status, note: spec.note,
+      sentBy: sender.uid, sentByName: sender.name, sentAt,
+    };
+    for (const [name, qty] of spec.items) move(from.id, name, "transfer_out", -qty, id, `${number} ke ${to.name}`, sentAt, sender);
+    if (spec.status === "received") {
+      const at = new Date(sentAt.getTime() + 3 * 3_600_000);
+      Object.assign(doc, { receivedAt: at, receivedBy: receiver.uid, receivedByName: receiver.name });
+      for (const [name, qty] of spec.items) move(to.id, name, "transfer_in", qty, id, `${number} dari ${from.name}`, at, receiver);
+    }
+    return { id, doc };
+  });
+
+  // penawaran: beberapa status, satu sudah jadi transaksi (diambil dari transaksi seed yang nyata)
+  const ownerLike = (storeId: string) => managerOf(storeId);
+  type QSpec = { storeId: string; customerName: string; contact: string; items: [string, number, number][]; discount: number; status: Quotation["status"]; daysAgo: number; validIn: number; note: string };
+  const qSpecs: QSpec[] = [
+    { storeId: "store-jks", customerName: "PT Maju Jaya Abadi", contact: "purchasing@majujaya.example", items: [["Kopi Susu El Robusta", 40, 22000], ["Croissant Butter", 40, 22000]], discount: 0, status: "sent", daysAgo: 2, validIn: 12, note: "Untuk rapat bulanan, diantar ke lantai 8.\nPembayaran DP 50% saat konfirmasi." },
+    { storeId: "store-bdg", customerName: "Komunitas Lari Braga", contact: "", items: [["Americano", 25, 20000], ["Banana Bread", 25, 20000]], discount: 25000, status: "draft", daysAgo: 0, validIn: 14, note: "Minggu pagi setelah fun run" },
+    { storeId: "store-sby", customerName: "Kantor Notaris Wijaya", contact: "admin@notariswijaya.example", items: [["Cold Brew", 15, 26000], ["Pisang Goreng Keju", 10, 20000]], discount: 0, status: "accepted", daysAgo: 4, validIn: 6, note: "" },
+    { storeId: "store-bdg", customerName: "Event Kampus Ganesha", contact: "", items: [["Kopi Susu Aren", 120, 21000]], discount: 0, status: "rejected", daysAgo: 15, validIn: -1, note: "" },
+  ];
+  const quotations = qSpecs.map((spec, n) => {
+    const store = storeOf(spec.storeId);
+    const by = ownerLike(spec.storeId);
+    const createdAt = atDay(now, spec.daysAgo, 10);
+    const items = spec.items.map(([name, qty, price]) => ({ productId: P(name).id, name, sku: P(name).sku, qty, price }));
+    const subtotal = items.reduce((a, i) => a + i.qty * i.price, 0);
+    const validUntil = jakartaKeys(new Date(now.getTime() + spec.validIn * 86_400_000)).dateKey;
+    return { id: `quo-seed-${n + 1}`, doc: {
+      number: docNo("QUO", store.code, createdAt, n), storeId: store.id, storeName: store.name, customerName: spec.customerName, customerContact: spec.contact,
+      items, subtotal, discount: spec.discount, total: subtotal - spec.discount, validUntil, note: spec.note, status: spec.status,
+      createdBy: by.uid, createdByName: by.name, createdAt,
+    } as Record<string, unknown> };
+  });
+  // penawaran yang sudah dibayar: isi & harga = transaksi seed yang benar-benar ada
+  const target = txs.find((t) => t.status === "completed" && t.storeId === "store-jks" && t.items.length >= 3 && t.createdAt < new Date(now.getTime() - 5 * 86_400_000) && !(t as { customerId?: string }).customerId);
+  if (target) {
+    const id = "quo-seed-paid";
+    const createdAt = new Date(target.createdAt.getTime() - 2 * 86_400_000);
+    (target as SeedTx & { quoteId?: string; customerName?: string }).quoteId = id;
+    (target as SeedTx & { customerName?: string }).customerName = "Arisan Ibu-ibu Senopati";
+    const by = ownerLike(target.storeId);
+    quotations.push({ id, doc: {
+      number: docNo("QUO", storeOf(target.storeId).code, createdAt, 9), storeId: target.storeId, storeName: target.storeName,
+      customerName: "Arisan Ibu-ibu Senopati", customerContact: "",
+      items: target.items.map((i) => ({ productId: i.productId, name: i.name, sku: i.sku, qty: i.qty, price: i.price })),
+      subtotal: target.subtotal, discount: target.discount, total: target.total, validUntil: target.dateKey, note: "",
+      status: "converted", txId: target.id, txNumber: target.number, convertedAt: target.createdAt,
+      createdBy: by.uid, createdByName: by.name, createdAt,
+    } });
+  }
+
+  return { customers, purchaseOrders, transfers, quotations, movements };
+}
+
+/** Cek: total belanja tiap pelanggan = jumlah transaksinya yang tidak dibatalkan. */
+function verifyCustomers(txs: SeedTx[], customers: SeedCustomer[]) {
+  const errors: string[] = [];
+  for (const c of customers) {
+    const mine = txs.filter((t) => (t as { customerId?: string }).customerId === c.id && t.status === "completed");
+    const sum = mine.reduce((a, t) => a + t.total, 0);
+    if (sum !== c.totalSpent || mine.length !== c.visitCount) errors.push(`pelanggan ${c.name}: ${c.totalSpent} vs ${sum}`);
+  }
+  return errors;
+}
+
 // ---------- main ----------
 
 const rupiah = (n: number) => "Rp " + n.toLocaleString("id-ID");
@@ -462,11 +644,15 @@ async function main() {
   const { daily, monthly } = buildSummaries(txs);
   const inventory = generateInventory();
   const recentMoves = generateRecentMovements(inventory, new Date());
+  const extras = generateExtras(txs, inventory, new Date());
   const { errors, completedRevenue } = verify(txs, daily, monthly);
+  errors.push(...verifyCustomers(txs, extras.customers));
 
   const writes =
-    1 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
-    inventory.length * 2 + recentMoves.length + txs.length + daily.size + monthly.size;
+    2 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
+    inventory.length * 2 + recentMoves.length + txs.length + daily.size + monthly.size +
+    extras.customers.length + SUPPLIERS.length + extras.purchaseOrders.length + extras.transfers.length +
+    extras.quotations.length + extras.movements.length;
 
   console.log(`Bisnis       : El Robusta (${BIZ_ID})`);
   console.log(`Periode      : ${DAYS} hari, sampai ${jakartaKeys().dateKey}`);
@@ -477,6 +663,8 @@ async function main() {
     console.log(`  ${s.code}        : ${rupiah(rev)}`);
   }
   console.log(`Stok menipis : ${inventory.filter((i) => i.isLow).length} dari ${inventory.length}`);
+  console.log(`Pelanggan    : ${extras.customers.length} (${txs.filter((t) => (t as { customerId?: string }).customerId).length} transaksi bernama)`);
+  console.log(`Lainnya      : ${SUPPLIERS.length} supplier, ${extras.purchaseOrders.length} PO, ${extras.transfers.length} transfer, ${extras.quotations.length} penawaran`);
   console.log(`Perkiraan write: ${writes}${RESET ? " (+ penghapusan data lama)" : ""}`);
 
   if (errors.length) {
@@ -492,6 +680,9 @@ async function main() {
   const { db, auth, password } = live!;
   const bizRef = db.doc(`pos_businesses/${BIZ_ID}`);
 
+  // pengaturan usaha (nama di struk, pajak, rekening) milik owner: dibawa melewati reset
+  const settingsRef = bizRef.collection("settings").doc("general");
+  const savedSettings = (await settingsRef.get()).data();
   if (RESET) {
     console.log("\nMenghapus data demo lama...");
     await db.recursiveDelete(bizRef);
@@ -527,6 +718,8 @@ async function main() {
     timezone: "Asia/Jakarta",
     createdAt: ts(openingStockAt),
   });
+
+  writer.set(settingsRef, savedSettings ?? { ...DEFAULT_SETTINGS, updatedAt: ts(now) });
 
   for (const m of MEMBERS) {
     writer.set(bizRef.collection("members").doc(m.uid), {
@@ -576,6 +769,24 @@ async function main() {
     for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
     writer.set(bizRef.collection("transactions").doc(id), data);
   }
+
+  for (const c of extras.customers) {
+    writer.set(bizRef.collection("customers").doc(c.id), {
+      name: c.name, phone: c.phone, email: c.email, note: c.note, totalSpent: c.totalSpent, visitCount: c.visitCount,
+      ...(c.lastVisitAt ? { lastVisitAt: ts(c.lastVisitAt) } : {}), createdAt: ts(c.createdAt),
+    });
+  }
+  for (const sp of SUPPLIERS) {
+    writer.set(bizRef.collection("suppliers").doc(sp.id), {
+      name: sp.name, contact: sp.contact, phone: "", email: "", address: sp.address, note: sp.note, active: true, createdAt: ts(openingStockAt),
+    });
+  }
+  const tsFields = (d: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v instanceof Date ? ts(v) : v]));
+  for (const { id, doc } of extras.purchaseOrders) writer.set(bizRef.collection("purchaseOrders").doc(id), tsFields(doc));
+  for (const { id, doc } of extras.transfers) writer.set(bizRef.collection("transfers").doc(id), tsFields(doc));
+  for (const { id, doc } of extras.quotations) writer.set(bizRef.collection("quotations").doc(id), tsFields(doc));
+  for (const m of extras.movements) writer.set(bizRef.collection("stockMovements").doc(), tsFields(m));
 
   for (const [id, s] of daily) writer.set(bizRef.collection("dailySummaries").doc(id), { ...s, updatedAt: ts(now) });
   for (const [id, s] of monthly) writer.set(bizRef.collection("monthlySummaries").doc(id), { ...s, updatedAt: ts(now) });

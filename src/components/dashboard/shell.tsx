@@ -1,15 +1,21 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   BarChart3,
   Boxes,
+  ClipboardList,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
   ReceiptText,
+  Settings,
   ShoppingBag,
   Store,
   Tag,
+  Truck,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -17,23 +23,46 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { logout } from "@/components/auth-provider";
 import { Mark } from "@/components/mark";
-import type { Member } from "@/lib/pos/types";
+import type { Member, Role } from "@/lib/pos/types";
 
-export type NavKey = "ringkasan" | "kasir" | "transaksi" | "produk" | "stok" | "laporan" | "cabang" | "karyawan";
-type NavEntry = { key?: NavKey; label: string; icon: typeof Store; href?: string; ownerOnly?: boolean };
+export type NavKey =
+  | "ringkasan" | "kasir" | "transaksi" | "penawaran" | "pelanggan"
+  | "produk" | "stok" | "transfer" | "pembelian" | "supplier"
+  | "laporan" | "cabang" | "karyawan" | "pengaturan";
+type NavEntry = { key?: NavKey; label: string; icon: typeof Store; href?: string; roles?: Role[] };
 
-// Layar yang belum dibuat tetap ditampilkan supaya bentuk produknya terlihat, tapi jujur bahwa belum aktif.
-const NAV: NavEntry[] = [
-  { key: "ringkasan", label: "Ringkasan", icon: LayoutDashboard, href: "/dashboard", ownerOnly: true },
-  { key: "kasir", label: "Kasir", icon: ShoppingBag, href: "/kasir" },
-  { key: "transaksi", label: "Transaksi", icon: ReceiptText, href: "/transaksi" },
-  { key: "produk", label: "Produk & harga", icon: Tag, href: "/produk", ownerOnly: true },
-  { key: "stok", label: "Stok", icon: Boxes, href: "/stok" },
-  { key: "laporan", label: "Laporan", icon: BarChart3, href: "/laporan", ownerOnly: true },
-];
-const SETUP: NavEntry[] = [
-  { key: "cabang", label: "Cabang", icon: Store, href: "/cabang" },
-  { key: "karyawan", label: "Karyawan", icon: Users, href: "/karyawan" },
+const OWNER: Role[] = ["owner"];
+const MANAGER: Role[] = ["owner", "manager"];
+const GROUPS: { title?: string; items: NavEntry[] }[] = [
+  { items: [{ key: "ringkasan", label: "Ringkasan", icon: LayoutDashboard, href: "/dashboard", roles: OWNER }] },
+  {
+    title: "Penjualan",
+    items: [
+      { key: "kasir", label: "Kasir", icon: ShoppingBag, href: "/kasir" },
+      { key: "transaksi", label: "Transaksi", icon: ReceiptText, href: "/transaksi" },
+      { key: "penawaran", label: "Penawaran harga", icon: FileText, href: "/penawaran", roles: MANAGER },
+      { key: "pelanggan", label: "Pelanggan", icon: UserRound, href: "/pelanggan" },
+    ],
+  },
+  {
+    title: "Inventori",
+    items: [
+      { key: "produk", label: "Produk & harga", icon: Tag, href: "/produk", roles: OWNER },
+      { key: "stok", label: "Stok", icon: Boxes, href: "/stok" },
+      { key: "transfer", label: "Transfer stok", icon: ArrowLeftRight, href: "/transfer", roles: MANAGER },
+      { key: "pembelian", label: "Pembelian", icon: ClipboardList, href: "/pembelian", roles: MANAGER },
+      { key: "supplier", label: "Supplier", icon: Truck, href: "/supplier", roles: MANAGER },
+    ],
+  },
+  { title: "Keuangan", items: [{ key: "laporan", label: "Laporan", icon: BarChart3, href: "/laporan", roles: OWNER }] },
+  {
+    title: "Pengaturan",
+    items: [
+      { key: "cabang", label: "Cabang", icon: Store, href: "/cabang", roles: OWNER },
+      { key: "karyawan", label: "Karyawan", icon: Users, href: "/karyawan", roles: OWNER },
+      { key: "pengaturan", label: "Pengaturan usaha", icon: Settings, href: "/pengaturan", roles: OWNER },
+    ],
+  },
 ];
 const ROLE_LABEL = { owner: "Owner", manager: "Manager", cashier: "Kasir" } as const;
 
@@ -69,10 +98,9 @@ function NavItem({ entry, current }: { entry: NavEntry; current: NavKey }) {
 }
 
 function NavContent({ member, storeCount, current }: { member: Member; storeCount: number; current: NavKey }) {
-  const isOwner = member.role === "owner";
-  const visible = (e: NavEntry) => isOwner || !e.ownerOnly;
+  const visible = (e: NavEntry) => !e.roles || e.roles.includes(member.role);
   return (
-    <div className="flex h-full flex-col px-3 py-4">
+    <div className="flex h-full flex-col overflow-y-auto px-3 py-4">
       <div className="flex items-center gap-2.5 px-2.5 pb-5">
         <Mark />
         <div className="min-w-0">
@@ -82,17 +110,18 @@ function NavContent({ member, storeCount, current }: { member: Member; storeCoun
       </div>
 
       <nav aria-label="Navigasi utama" className="flex flex-col gap-0.5">
-        {NAV.filter(visible).map((n) => (
-          <NavItem key={n.label} entry={n} current={current} />
-        ))}
-        {isOwner && (
-          <>
-            <p className="mt-6 mb-1.5 px-2.5 text-xs text-muted">Pengaturan</p>
-            {SETUP.map((n) => (
-              <NavItem key={n.label} entry={n} current={current} />
-            ))}
-          </>
-        )}
+        {GROUPS.map((g, i) => {
+          const items = g.items.filter(visible);
+          if (!items.length) return null;
+          return (
+            <div key={g.title ?? i} className="flex flex-col gap-0.5">
+              {g.title && <p className="mt-4 mb-1 px-2.5 text-xs text-muted">{g.title}</p>}
+              {items.map((n) => (
+                <NavItem key={n.label} entry={n} current={current} />
+              ))}
+            </div>
+          );
+        })}
       </nav>
 
       <div className="mt-auto flex items-center gap-2.5 px-2.5 pt-4">
@@ -135,7 +164,7 @@ export function Shell({
   current?: NavKey;
   children: React.ReactNode;
 }) {
-  const title = [...NAV, ...SETUP].find((n) => n.key === current)?.label ?? "";
+  const title = GROUPS.flatMap((g) => g.items).find((n) => n.key === current)?.label ?? "";
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

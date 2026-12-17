@@ -27,7 +27,13 @@ function toReceipt(tx: TxRow, stores: StoreRow[]): ReceiptData {
     lines: tx.items.map((i) => ({ productId: i.productId, qty: i.qty, name: i.name, price: i.price, subtotal: i.subtotal, stock: null })),
     subtotal: tx.subtotal,
     discount: tx.discount,
+    service: tx.service,
+    serviceRate: tx.serviceRate,
+    tax: tx.tax,
+    taxRate: tx.taxRate,
+    taxName: tx.taxName,
     total: tx.total,
+    customerName: tx.customerName,
     method: tx.paymentMethod,
     cash: tx.cashReceived,
     change: tx.change,
@@ -274,7 +280,7 @@ export function TransactionsView({ member, uid }: { member: Member; uid: string 
       ? null
       : rows.length === 0
         ? `Belum ada transaksi ${isToday ? "hari ini" : `pada ${dateKey ? longDate(dateKey) : ""}`} di ${scopeName}.`
-        : `${rupiah(stats.revenue)} dari ${num(stats.receipts)} struk ${isToday ? "hari ini" : "hari itu"} di ${scopeName}. ${
+        : `Omzet bersih ${rupiah(stats.revenue)} dari ${num(stats.receipts)} struk ${isToday ? "hari ini" : "hari itu"} di ${scopeName}. ${
             stats.voids ? `${num(stats.voids)} dibatalkan senilai ${rupiah(stats.voidValue)}.` : "Tidak ada yang dibatalkan."
           }`;
 

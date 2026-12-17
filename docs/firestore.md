@@ -14,7 +14,13 @@ pos_businesses/{bizId}                      ← satu bisnis (tenant)
 ├── transactions/{autoId}                   ← struk, item disimpan di array dalam dokumen
 ├── shifts/{autoId}                         ← buka/tutup kasir
 ├── dailySummaries/{scope_YYYY-MM-DD}       ← ringkasan harian
-└── monthlySummaries/{scope_YYYY-MM}        ← ringkasan bulanan
+├── monthlySummaries/{scope_YYYY-MM}        ← ringkasan bulanan
+├── settings/general                        ← nama usaha, pajak, service, rekening (owner)
+├── customers/{autoId}                      ← pelanggan, totalSpent & visitCount ikut checkout/void
+├── suppliers/{autoId}
+├── purchaseOrders/{autoId}                 ← PO per cabang: draft → ordered → received/cancelled
+├── transfers/{autoId}                      ← antar cabang: sent → received/cancelled
+└── quotations/{autoId}                     ← penawaran: draft → sent → accepted/rejected → converted
 ```
 
 `scope` = `storeId` untuk satu cabang, atau `ALL` untuk gabungan semua cabang.
@@ -28,6 +34,11 @@ pos_businesses/{bizId}                      ← satu bisnis (tenant)
 5. **`isLow` disimpan.** Firestore nggak bisa query `qty <= minQty` (bandingin 2 field), jadi hasilnya disimpan sebagai boolean.
 6. **Nomor struk urut** (`BDG-20261217-0042`) diambil dari `txCount` ringkasan harian cabang, dibaca di dalam transaction yang sama. Nggak perlu dokumen counter tambahan. Karena itu `txCount` nggak pernah dikurangi; transaksi bersih = `txCount - voidCount`.
 7. **Void mengurangi ringkasan di tanggal transaksi asli**, bukan di tanggal void, supaya laporan kemarin tetap akurat.
+8. **Pajak & service terpisah dari omzet.** Transaksi menyimpan `tax`, `taxRate`, `taxName`, `service`, `serviceRate` (salinan tarif saat itu). `total` = yang dibayar pelanggan; omzet bersih = `total - tax - service` = `subtotal - discount`. Ringkasan menambah `revenue` dengan omzet bersih, dan pajak/service di field `tax`/`service` sendiri. Transaksi lama tanpa field ini dibaca sebagai 0.
+9. **Total belanja pelanggan dijaga rules.** `customers.totalSpent` hanya boleh berubah bersama transaksinya: dokumen pelanggan menyimpan `lastTxId`, dan rules memakai `getAfter()` untuk memastikan transaksi itu baru dibuat (atau baru di-void) untuk pelanggan ini dan selisihnya persis omzet bersihnya.
+10. **Transfer dua langkah.** Manager hanya boleh menulis stok cabangnya sendiri, jadi cabang asal mengurangi stok saat mengirim (`transfer_out`) dan cabang tujuan menambah saat menerima (`transfer_in`).
+11. **Penawaran → transaksi.** Checkout dengan `quoteId` membaca penawaran di dalam transaction yang sama, memakai harga tawar (bukan harga katalog), lalu menandai penawaran `converted` dengan nomor struknya. Penawaran yang sudah dipakai tidak bisa dipakai lagi.
+12. **HPP dari PO opsional.** Penulisan produk khusus owner, jadi hanya owner yang bisa memperbarui HPP saat menerima barang; manager menerima barang tanpa mengubah HPP.
 8. **Uang selalu integer Rupiah.** Jangan pakai float.
 9. **Tanggal pakai WIB** (`jakartaKeys()`), bukan jam device atau UTC. Transaksi jam 01.00 WIB nggak boleh masuk ke tanggal kemarin.
 
@@ -87,6 +98,14 @@ const recent = await getDocs(query(
 | Restock / stock opname / batas minimum | ✅ | ✅ (cabangnya) | ❌ (lihat saja) |
 | Lihat ringkasan cabang | ✅ | ✅ (cabangnya) | ✅ (cabangnya) |
 | Lihat ringkasan gabungan (ALL) dan laporan | ✅ | ❌ | ❌ |
+| Pengaturan usaha (pajak, rekening) | ✅ | ❌ (baca) | ❌ (baca) |
+| Pelanggan: tambah & ubah kontak | ✅ | ✅ | ✅ |
+| Supplier, PO, penerimaan barang | ✅ | ✅ (cabangnya) | ❌ |
+| Perbarui HPP saat terima PO | ✅ | ❌ | ❌ |
+| Kirim transfer stok | ✅ | ✅ (dari cabangnya) | ❌ |
+| Terima transfer stok | ✅ | ✅ (ke cabangnya) | ❌ |
+| Buat penawaran | ✅ | ✅ (cabangnya) | ❌ |
+| Proses penawaran di kasir | ✅ | ✅ | ✅ (cabangnya) |
 | Kelola cabang, undang dan atur karyawan | ✅ | ❌ | ❌ |
 
 Aturan tambahan:

@@ -20,6 +20,10 @@
   --pill-warning-ink: #92400e;
   --pill-neutral-bg: #eeeeee;
   --pill-neutral-ink: #3d3d3d;
+  --pill-positive-bg: #e8f3e9;
+  --pill-positive-ink: #1e5622;
+  --pill-info-bg: #e3ebf7;
+  --pill-info-ink: #163f7a;
   --grid: #ececec;
 }
 
@@ -71,8 +75,18 @@ body {
     visibility: hidden;
   }
   #receipt,
-  #receipt * {
+  #receipt *,
+  #quote-doc,
+  #quote-doc * {
     visibility: visible;
+  }
+  #quote-doc {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+    color: #000;
   }
   #receipt {
     position: absolute;

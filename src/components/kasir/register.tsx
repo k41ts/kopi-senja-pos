@@ -1,18 +1,23 @@
 "use client";
 
 import { LayoutDashboard, LogOut, ReceiptText, Search, ShoppingBag, X } from "lucide-react";
+import { doc, onSnapshot } from "firebase/firestore";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { logout } from "@/components/auth-provider";
 import { type StoreRow, useStores } from "@/components/dashboard/use-dashboard-data";
 import { Mark } from "@/components/mark";
+import { type QuoteRow, useSettings } from "@/components/org/use-records";
 import { BIZ_ID, db } from "@/lib/firebase";
 import { num, rupiah } from "@/lib/format";
 import { useMediaQuery } from "@/lib/use-media";
 import { PosError, checkout } from "@/lib/pos/pos-service";
-import type { Member } from "@/lib/pos/types";
-import { type CartLine, cartTotals, priceLines } from "./cart";
+import { ratesOf } from "@/lib/pos/charges";
+import type { Member, Quotation } from "@/lib/pos/types";
+import { type CartLine, NO_RATES, type PricedLine, cartTotals, priceLines } from "./cart";
 import { CartPanel, type PaymentState } from "./cart-panel";
+import { CustomerPicker, type PickedCustomer } from "./customer-picker";
 import { Receipt, type ReceiptData } from "./receipt";
 import { type ProductRow, useCatalog, useStoreStock } from "./use-catalog";
 
@@ -75,7 +80,34 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
     return member.role === "owner" ? storesState.data : storesState.data.filter((s) => member.storeIds.includes(s.id));
   }, [storesState, member]);
   const [pickedStore, setPickedStore] = useState<string | null>(null);
-  const storeId = pickedStore ?? allowedStores[0]?.id ?? null;
+  const settings = useSettings();
+  const rates = settings.status === "ready" ? ratesOf(settings.data) : NO_RATES;
+
+  // /kasir?penawaran=ID → isi keranjang dari penawaran (harga yang ditawarkan, bukan harga katalog)
+  const router = useRouter();
+  const quoteId = useSearchParams().get("penawaran");
+  const [quoteState, setQuoteState] = useState<{ id: string; quote: QuoteRow | null; error: string } | null>(null);
+  useEffect(() => {
+    if (!quoteId) return;
+    return onSnapshot(
+      doc(db, "pos_businesses", BIZ_ID, "quotations", quoteId),
+      (snap) => {
+        const q = snap.exists() ? ({ id: snap.id, ...(snap.data() as Quotation) } as QuoteRow) : null;
+        const error = !q ? "Penawaran tidak ditemukan." : q.status === "converted" ? `Penawaran ${q.number} sudah jadi transaksi ${q.txNumber ?? ""}.` : q.status === "rejected" ? `Penawaran ${q.number} sudah ditolak.` : "";
+        setQuoteState({ id: quoteId, quote: error ? null : q, error });
+      },
+      () => setQuoteState({ id: quoteId, quote: null, error: "Penawaran tidak bisa dibuka dengan akun ini." }),
+    );
+  }, [quoteId]);
+  const live = quoteState && quoteState.id === quoteId ? quoteState : null;
+  const quote = quoteId && live?.quote && allowedStores.some((s) => s.id === live.quote!.storeId) ? live.quote : null;
+  // penawaran yang barusan dibayar di layar ini: snapshot "converted" bukan error
+  const [paidQuote, setPaidQuote] = useState<string | null>(null);
+  const quoteError =
+    quoteId && quoteId !== paidQuote ? live?.error || (live?.quote && !quote ? "Penawaran ini untuk cabang yang tidak bisa Anda akses." : "") : "";
+  const clearQuote = () => router.replace("/kasir");
+
+  const storeId = quote?.storeId ?? pickedStore ?? allowedStores[0]?.id ?? null;
   const store = allowedStores.find((s) => s.id === storeId) ?? null;
 
   const { products, categories } = useCatalog();
@@ -89,6 +121,7 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [customer, setCustomer] = useState<PickedCustomer | null>(null);
   const [sheet, setSheet] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
@@ -116,8 +149,11 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
     );
   }, [productList, category, search]);
 
-  const priced = priceLines(lines, productList, stock);
-  const totals = cartTotals(priced, Number(payment.discount || 0));
+  const priced: PricedLine[] = quote
+    ? quote.items.map((i) => ({ productId: i.productId, qty: i.qty, name: i.name, price: i.price, subtotal: i.price * i.qty, stock: stock ? (stock.get(i.productId)?.qty ?? 0) : null }))
+    : priceLines(lines, productList, stock);
+  const totals = cartTotals(priced, quote ? quote.discount : Number(payment.discount || 0), rates);
+  const quoteCustomer: PickedCustomer | null = quote?.customerId ? { id: quote.customerId, name: quote.customerName, phone: "" } : null;
   const qtyOf = (id: string) => lines.find((l) => l.productId === id)?.qty ?? 0;
 
   function setQty(productId: string, qty: number) {
@@ -128,7 +164,13 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
       return [...cur, { productId, qty }];
     });
   }
-  const add = (p: ProductRow) => setQty(p.id, qtyOf(p.id) + 1);
+  const add = (p: ProductRow) => {
+    if (quote) {
+      setError("Lepas penawaran dulu untuk menambah produk lain.");
+      return;
+    }
+    setQty(p.id, qtyOf(p.id) + 1);
+  };
 
   function onSearchEnter() {
     // pemindai barcode mengetik SKU/barcode lalu Enter
@@ -162,6 +204,8 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
         discount: totals.discount,
         paymentMethod: payment.method,
         cashReceived: cash,
+        ...(quote ? { quoteId: quote.id } : {}),
+        ...(customer && !quote ? { customerId: customer.id } : {}),
       });
       setReceipt({
         number: res.number,
@@ -169,15 +213,26 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
         store: { name: store.name, address: store.address, city: store.city },
         cashier: member.name,
         lines: snapshot,
-        subtotal: totals.subtotal,
-        discount: totals.discount,
+        subtotal: res.subtotal,
+        discount: res.discount,
+        service: res.service,
+        serviceRate: res.rates.serviceRate,
+        tax: res.tax,
+        taxRate: res.rates.taxRate,
+        taxName: res.rates.taxName,
         total: res.total,
+        customerName: quote ? quote.customerName : customer?.name,
         method: payment.method,
         cash,
         change: res.change,
       });
       setLines([]); // struk memegang salinannya sendiri
       setPayment(EMPTY_PAYMENT);
+      setCustomer(null);
+      if (quote) {
+        setPaidQuote(quote.id);
+        clearQuote();
+      }
       setSheet(false);
     } catch (e) {
       setError(e instanceof PosError ? e.message : "Transaksi gagal disimpan. Periksa koneksi lalu coba lagi.");
@@ -203,7 +258,16 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
       setPayment={setPayment}
       onPay={pay}
       busy={busy}
-      error={error}
+      error={error || quoteError}
+      rates={rates}
+      quote={quote ? { number: quote.number, discount: quote.discount, onCancel: clearQuote } : null}
+      customer={
+        quote ? (
+          quoteCustomer ? <CustomerPicker value={quoteCustomer} onChange={() => {}} disabled /> : <p className="text-muted">Untuk {quote.customerName}</p>
+        ) : (
+          <CustomerPicker value={customer} onChange={setCustomer} />
+        )
+      }
     />
   );
 
@@ -215,7 +279,7 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
         <span aria-hidden className="hidden text-control sm:inline">
           /
         </span>
-        <StorePicker stores={allowedStores} value={storeId} onChange={changeStore} />
+        <StorePicker stores={quote ? allowedStores.filter((s) => s.id === quote.storeId) : allowedStores} value={storeId} onChange={changeStore} />
         <h1 className="sr-only">Kasir</h1>
         <div className="ml-auto flex items-center gap-1">
           <span className="mr-2 hidden text-muted md:inline">Kasir: {member.name}</span>
@@ -335,14 +399,14 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
         <button
           type="button"
           onClick={() => setSheet(true)}
-          disabled={lines.length === 0}
+          disabled={priced.length === 0}
           className="flex h-12 w-full items-center justify-between rounded-md bg-ink px-4 font-medium text-white disabled:opacity-40"
         >
           <span className="flex items-center gap-2">
             <ShoppingBag size={18} strokeWidth={1.5} aria-hidden />
-            <span className="num">{lines.length === 0 ? "Pesanan kosong" : `${num(totals.items)} item`}</span>
+            <span className="num">{priced.length === 0 ? "Pesanan kosong" : `${num(totals.items)} item`}</span>
           </span>
-          <span className="num">{lines.length ? `${rupiah(totals.total)} · Bayar` : ""}</span>
+          <span className="num">{priced.length ? `${rupiah(totals.total)} · Bayar` : ""}</span>
         </button>
       </div>
       {sheet && !isDesktop && (

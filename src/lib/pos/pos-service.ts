@@ -11,12 +11,16 @@ import {
   runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
+import { charges, netOf, ratesOf, withDefaults } from "./charges";
 import type {
+  Customer,
   InventoryItem,
   MovementType,
   PaymentMethod,
   Product,
+  Quotation,
   SaleTransaction,
+  Settings,
   Summary,
   TransactionItem,
 } from "./types";
@@ -63,12 +67,13 @@ function summaryRefs(db: Firestore, bizId: string, storeId: string, dateKey: str
   ];
 }
 
-/** Delta untuk ringkasan. sign = 1 saat jual, -1 saat void. */
+/** Delta untuk ringkasan. sign = 1 saat jual, -1 saat void. Revenue = omzet bersih (tanpa pajak & service). */
 function summaryDelta(
   s: { scope: string; period: "day" | "month"; key: string },
-  sale: Pick<SaleTransaction, "items" | "itemCount" | "total" | "totalCost" | "paymentMethod" | "hourKey">,
+  sale: Pick<SaleTransaction, "items" | "itemCount" | "total" | "totalCost" | "paymentMethod" | "hourKey" | "tax" | "service">,
   sign: 1 | -1,
 ) {
+  const net = netOf(sale);
   const products: Record<string, unknown> = {};
   for (const it of sale.items) {
     products[it.productId] = {
@@ -81,17 +86,21 @@ function summaryDelta(
     scope: s.scope,
     period: s.period,
     key: s.key,
-    revenue: increment(sign * sale.total),
+    revenue: increment(sign * net),
     cost: increment(sign * sale.totalCost),
-    grossProfit: increment(sign * (sale.total - sale.totalCost)),
+    grossProfit: increment(sign * (net - sale.totalCost)),
     itemsSold: increment(sign * sale.itemCount),
-    byPayment: { [sale.paymentMethod]: increment(sign * sale.total) },
-    ...(s.period === "day" ? { byHour: { [sale.hourKey]: increment(sign * sale.total) } } : {}),
+    byPayment: { [sale.paymentMethod]: increment(sign * net) },
+    ...(s.period === "day" ? { byHour: { [sale.hourKey]: increment(sign * net) } } : {}),
+    ...(sale.tax ? { tax: increment(sign * sale.tax) } : {}),
+    ...(sale.service ? { service: increment(sign * sale.service) } : {}),
     products,
     ...(sign > 0 ? { txCount: increment(1) } : { voidCount: increment(1) }),
     updatedAt: serverTimestamp(),
   };
 }
+
+export const settingsRef = (db: Firestore, bizId: string) => doc(bizRef(db, bizId), "settings", "general");
 
 // ---------- checkout ----------
 
@@ -104,30 +113,55 @@ export interface CheckoutInput {
   discount?: number;
   paymentMethod: PaymentMethod;
   cashReceived?: number;
+  customerId?: string;
+  /** Kalau diisi, isi keranjang & harga diambil dari penawaran ini (lines dan discount diabaikan). */
+  quoteId?: string;
 }
 
 export async function checkout(db: Firestore, input: CheckoutInput) {
-  // gabungkan baris produk yang sama
-  const qtyByProduct = new Map<string, number>();
-  for (const l of input.lines) {
-    if (!Number.isInteger(l.qty) || l.qty <= 0) throw new PosError("Jumlah barang tidak valid");
-    qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) ?? 0) + l.qty);
-  }
-  if (qtyByProduct.size === 0) throw new PosError("Keranjang kosong");
-
   const { dateKey, monthKey, hourKey } = jakartaKeys();
   const b = bizRef(db, input.bizId);
   const storeId = input.store.id;
-  const productIds = [...qtyByProduct.keys()];
   const sums = summaryRefs(db, input.bizId, storeId, dateKey, monthKey);
   const txRef = doc(collection(b, "transactions"));
+  const quoteRef = input.quoteId ? doc(b, "quotations", input.quoteId) : null;
 
   return runTransaction(db, async (tx) => {
+    // 0) penawaran menentukan isi & harga; selain itu pakai keranjang dari layar
+    let quote: Quotation | null = null;
+    if (quoteRef) {
+      const qs = await tx.get(quoteRef);
+      if (!qs.exists()) throw new PosError("Penawaran tidak ditemukan");
+      quote = qs.data() as Quotation;
+      if (quote.status === "converted") throw new PosError(`Penawaran ${quote.number} sudah jadi transaksi ${quote.txNumber ?? ""}`.trim());
+      if (quote.status === "rejected") throw new PosError("Penawaran ini sudah ditolak");
+      if (quote.storeId !== storeId) throw new PosError(`Penawaran ini untuk cabang ${quote.storeName}`);
+    }
+    const customerId = input.customerId ?? quote?.customerId;
+    const customerRef = customerId ? doc(b, "customers", customerId) : null;
+    const qtyByProduct = new Map<string, number>();
+    const priceOverride = new Map<string, number>();
+    const source: { productId: string; qty: number; price?: number }[] = quote ? quote.items : input.lines;
+    for (const l of source) {
+      if (!Number.isInteger(l.qty) || l.qty <= 0) throw new PosError("Jumlah barang tidak valid");
+      qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) ?? 0) + l.qty);
+      if (l.price !== undefined) priceOverride.set(l.productId, l.price);
+    }
+    if (qtyByProduct.size === 0) throw new PosError("Keranjang kosong");
+    const productIds = [...qtyByProduct.keys()];
+
     // 1) BACA semua dulu (aturan Firestore: read sebelum write)
     const productSnaps = await Promise.all(productIds.map((id) => tx.get(doc(b, "products", id))));
     const invRefs = productIds.map((id) => doc(b, "inventory", inventoryId(storeId, id)));
     const invSnaps = await Promise.all(invRefs.map((r) => tx.get(r)));
     const storeDaySnap = await tx.get(sums[0].ref);
+    const settings = withDefaults((await tx.get(settingsRef(db, input.bizId))).data() as Partial<Settings> | undefined);
+    let customer: Customer | null = null;
+    if (customerRef) {
+      const cs = await tx.get(customerRef);
+      if (!cs.exists()) throw new PosError("Pelanggan tidak ditemukan");
+      customer = cs.data() as Customer;
+    }
 
     // 2) hitung
     const items: TransactionItem[] = [];
@@ -142,30 +176,31 @@ export async function checkout(db: Firestore, input: CheckoutInput) {
       const qty = qtyByProduct.get(ps.id)!;
       if (!inv || inv.qty < qty) throw new PosError(`Stok ${p.name} tidak cukup (sisa ${inv?.qty ?? 0})`);
 
+      const price = priceOverride.get(ps.id) ?? p.price;
       const item: TransactionItem = {
         productId: ps.id,
         name: p.name,
         sku: p.sku,
         qty,
-        price: p.price,
+        price,
         cost: p.cost,
-        subtotal: p.price * qty,
+        subtotal: price * qty,
       };
       items.push(item);
       stockUpdates.push({ ref: invRefs[i], inv, qtyAfter: inv.qty - qty, item });
     });
 
+    const rates = ratesOf(settings);
     const subtotal = items.reduce((a, it) => a + it.subtotal, 0);
-    const discount = Math.min(Math.max(Math.round(input.discount ?? 0), 0), subtotal);
-    const total = subtotal - discount;
+    const c = charges(subtotal, quote ? quote.discount : (input.discount ?? 0), rates);
     const totalCost = items.reduce((a, it) => a + it.cost * it.qty, 0);
     const itemCount = items.reduce((a, it) => a + it.qty, 0);
 
     let change: number | undefined;
     if (input.paymentMethod === "cash") {
       const received = input.cashReceived ?? 0;
-      if (received < total) throw new PosError("Uang yang diterima kurang");
-      change = received - total;
+      if (received < c.total) throw new PosError("Uang yang diterima kurang");
+      change = received - c.total;
     }
 
     // nomor struk urut per cabang per hari, dari txCount ringkasan harian
@@ -182,11 +217,15 @@ export async function checkout(db: Firestore, input: CheckoutInput) {
       items,
       itemCount,
       subtotal,
-      discount,
-      total,
+      discount: c.discount,
+      ...(c.service ? { service: c.service, serviceRate: rates.serviceRate } : {}),
+      ...(c.tax ? { tax: c.tax, taxRate: rates.taxRate, taxName: rates.taxName } : {}),
+      total: c.total,
       totalCost,
       paymentMethod: input.paymentMethod,
       ...(input.paymentMethod === "cash" ? { cashReceived: input.cashReceived, change } : {}),
+      ...(customer && customerId ? { customerId, customerName: customer.name } : quote ? { customerName: quote.customerName } : {}),
+      ...(input.quoteId ? { quoteId: input.quoteId } : {}),
       status: "completed" as const,
       dateKey,
       monthKey,
@@ -215,7 +254,14 @@ export async function checkout(db: Firestore, input: CheckoutInput) {
 
     for (const s of sums) tx.set(s.ref, summaryDelta(s, sale, 1), { merge: true });
 
-    return { id: txRef.id, number, total, change };
+    if (customer && customerRef) {
+      tx.update(customerRef, { totalSpent: increment(c.net), visitCount: increment(1), lastVisitAt: serverTimestamp(), lastTxId: txRef.id });
+    }
+    if (quoteRef) {
+      tx.update(quoteRef, { status: "converted", txId: txRef.id, txNumber: number, convertedAt: serverTimestamp() });
+    }
+
+    return { id: txRef.id, number, ...c, change, rates };
   });
 }
 
@@ -240,6 +286,8 @@ export async function voidTransaction(
 
     const invRefs = sale.items.map((it) => doc(b, "inventory", inventoryId(sale.storeId, it.productId)));
     const invSnaps = await Promise.all(invRefs.map((r) => tx.get(r)));
+    const customerRef = sale.customerId ? doc(b, "customers", sale.customerId) : null;
+    const customerExists = customerRef ? (await tx.get(customerRef)).exists() : false;
 
     tx.update(txRef, { status: "void", voidedAt: serverTimestamp(), voidedBy: by.uid, voidedByName: by.name, voidReason: reason.trim() });
 
@@ -262,6 +310,10 @@ export async function voidTransaction(
         createdAt: serverTimestamp(),
       });
     });
+
+    if (customerRef && customerExists) {
+      tx.update(customerRef, { totalSpent: increment(-netOf(sale)), visitCount: increment(-1), lastTxId: txId });
+    }
 
     // kurangi ringkasan di tanggal transaksi ASLI, bukan tanggal void
     for (const s of summaryRefs(db, bizId, sale.storeId, sale.dateKey, sale.monthKey)) {

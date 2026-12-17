@@ -12,9 +12,15 @@ Yang sudah ada:
 - **Laporan bulanan** (`/laporan`, khusus owner): omzet, laba kotor, struk, dan pembatalan per bulan, untuk semua cabang atau satu cabang. Rata-rata omzet per hari dibandingkan dengan bulan lalu (hari ini tidak dihitung sampai tutup, supaya bulan berjalan tetap adil), grafik per tanggal, kinerja tiap cabang, pola hari dalam seminggu, produk terlaris, produk paling jarang laku, metode pembayaran, dan unduh CSV harian.
 - **Cabang** (`/cabang`, khusus owner): tambah cabang baru (kode 3 huruf untuk nomor struk, semua produk langsung tersedia dengan stok 0), ubah nama dan alamat, dan nonaktifkan cabang. Cabang yang masih punya karyawan atau satu-satunya cabang aktif tidak bisa dinonaktifkan. Cabang nonaktif hilang dari kasir dan stok tapi tetap ada di laporan.
 - **Karyawan** (`/karyawan`, khusus owner): undang manager atau kasir lewat email dan pilih cabangnya. Karyawan membuat akun sendiri dari halaman masuk ("Buat akun"), jadi owner tidak pernah memegang password orang lain. Ubah role dan cabang, atau cabut akses. Akun yang dicabut langsung ditolak rules untuk semua data.
+- **Pengaturan usaha** (`/pengaturan`, khusus owner): nama usaha, telepon, NPWP, dan pesan di struk; pajak (PB1 atau PPN) dan service charge yang otomatis ditambahkan di kasir dan dicetak terpisah di struk; rekening bank yang dicetak di struk transfer dan penawaran; serta **backup** data utama (JSON) dan transaksi per bulan (CSV). Pajak & service disimpan terpisah di tiap transaksi dengan tarif saat itu, jadi omzet di dashboard dan laporan tetap omzet bersih. Backup tidak berjalan otomatis.
+- **Pelanggan** (`/pelanggan`): daftar pelanggan dengan jumlah kunjungan, total belanja, dan kunjungan terakhir; riwayat belanja per pelanggan (kasir dan manager hanya melihat transaksi cabangnya). Di kasir, cari pelanggan dengan nama atau nomor HP, atau daftarkan pelanggan baru tanpa keluar dari layar kasir. Total belanja hanya bisa berubah bersama transaksinya (dicek rules), termasuk saat transaksi dibatalkan.
+- **Supplier & pembelian** (`/supplier`, `/pembelian`, manager dan owner): data supplier, lalu pesanan pembelian (PO) per cabang: draft, pesan, kirim isi pesanan ke WhatsApp supplier, dan tandai diterima. Barang yang diterima langsung menambah stok cabang dan tercatat di riwayat stok. Owner bisa sekalian memperbarui HPP produk dengan harga beli dari PO.
+- **Transfer stok** (`/transfer`, manager dan owner): kirim stok dari satu cabang ke cabang lain dalam dua langkah. Stok asal berkurang saat dikirim; stok tujuan bertambah setelah cabang tujuan menandai diterima. Pengirim bisa membatalkan selama belum diterima, dan stok kembali ke asal.
+- **Penawaran harga** (`/penawaran`, manager dan owner): penawaran untuk pesanan kantor, acara, atau reseller dengan harga khusus per produk, diskon, dan masa berlaku. Cetak atau simpan PDF ukuran A4, kirim ringkasan lewat WhatsApp, tandai disetujui atau ditolak, lalu **Proses di kasir**: isi pesanan dan harga tawar terkunci di keranjang, pajak dihitung saat bayar, dan penawaran tercatat jadi transaksi dengan nomor struknya.
 - **Login** dengan arah per role: owner ke dashboard, kasir dan manager langsung ke layar kasir cabangnya. Owner bisa membuka kasir cabang mana pun dari menu.
 - **Logika POS** (`src/lib/pos/pos-service.ts`): checkout, void, dan restock dalam satu Firestore transaction.
-- **Security rules** per role dan **seed data demo** sekitar 4.500 transaksi plus riwayat restock dan stock opname.
+- **Security rules** per role dan **seed data demo** sekitar 4.500 transaksi plus riwayat restock dan stock opname, 36 pelanggan, 5 supplier, contoh PO, transfer, dan penawaran.
+- **Uji rules** (`scripts/test-rules.ts`): 30 skenario di emulator, login sebagai owner, manager, dan kasir, memakai service yang sama dengan aplikasi (pajak, pelanggan, PO, transfer, penawaran, dan percobaan yang harus ditolak).
 
 Skema dan alasan desainnya ada di [docs/firestore.md](docs/firestore.md).
 
@@ -55,6 +61,14 @@ Terminal 3:
 npm run dev
 ```
 
+Uji rules (opsional, setelah seed; data hasil uji ikut tertulis, jadi seed ulang sesudahnya):
+
+```powershell
+$env:OWNER_EMAIL = "owner@elrobusta.test"; $env:DEMO_PASSWORD = "password-demo-pilihanmu"; $env:FIREBASE_PROJECT_ID = "demo-pos"; $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npx tsx scripts/test-rules.ts
+```
+
+Skrip ini hanya untuk emulator: ia memberi password ke akun owner supaya bisa login dari skrip.
+
 Buka http://localhost:3000, lalu **Masuk dengan Google** (emulator Auth memunculkan akun Google palsu; isi dengan email `OWNER_EMAIL`), atau masuk sebagai `kasir.bdg@elrobusta.test` dengan `DEMO_PASSWORD`. Emulator tidak menyimpan data saat dimatikan, jadi jalankan seed lagi setiap emulator dinyalakan ulang.
 
 ## Deploy (Firebase + Vercel, gratis)
@@ -74,13 +88,13 @@ Undangan disimpan di `invites/{email}`. Saat orang dengan email itu membuat akun
 
 ## Data demo dan waktu
 
-Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus) pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
+Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus, termasuk pelanggan, supplier, PO, transfer, dan penawaran buatan sendiri; hanya **Pengaturan usaha** yang dibawa melewati reset) pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
 - variable `OWNER_EMAIL` dan `OWNER_NAME`: akun Google owner,
 - variable `FIREBASE_PROJECT_ID`: ID project Firebase.
 
-Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 5.000 write, masih jauh di bawah batas gratis harian.
+Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 5.200 write, masih jauh di bawah batas gratis harian.
 
 ## Struktur
 
@@ -98,6 +112,18 @@ src/app/stok             gerbang semua role + stok
 src/components/stok      daftar stok, restock, opname, riwayat
 src/lib/pos/stock-service.ts    stock opname, batas minimum
 src/app/laporan          gerbang owner + laporan bulanan
+src/components/pengaturan  pengaturan usaha, pajak, rekening, backup
+src/components/pelanggan   daftar pelanggan dan riwayat belanja
+src/components/kasir/customer-picker.tsx  pilih/daftar pelanggan di kasir
+src/components/supplier    data supplier
+src/components/pembelian   pesanan pembelian dan penerimaan barang
+src/components/transfer    kirim dan terima stok antar cabang
+src/components/penawaran   penawaran harga dan dokumen A4
+src/components/flow        editor daftar produk dan status bersama
+src/lib/pos/charges.ts     hitungan pajak & service, nomor dokumen
+src/lib/pos/org-service.ts pengaturan, pelanggan, supplier
+src/lib/pos/flow-service.ts  PO, transfer, penawaran (stok lewat transaction)
+scripts/test-rules.ts      uji rules dan alur di emulator
 src/components/laporan   hitungan dan tampilan laporan
 src/lib/pos/report.ts    rentang bulan, rata-rata harian, CSV
 src/app/cabang           gerbang owner + cabang

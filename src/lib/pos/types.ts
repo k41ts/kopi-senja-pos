@@ -126,8 +126,18 @@ export interface SaleTransaction {
   itemCount: number;
   subtotal: number;
   discount: number;
-  total: number; // subtotal - discount
+  // Pajak & service charge (transaksi lama tidak punya field ini: anggap 0).
+  // Omzet bersih = total - tax - service = subtotal - discount.
+  service?: number;
+  serviceRate?: number; // persen, salinan pengaturan saat transaksi
+  tax?: number;
+  taxRate?: number;
+  taxName?: string;
+  total: number; // yang dibayar pelanggan: subtotal - discount + service + tax
   totalCost: number;
+  customerId?: string;
+  customerName?: string;
+  quoteId?: string; // dibuat dari penawaran ini
   paymentMethod: PaymentMethod;
   cashReceived?: number;
   change?: number;
@@ -173,9 +183,143 @@ export interface Summary {
   grossProfit: number;
   txCount: number; // TIDAK pernah dikurangi (dipakai buat nomor struk)
   voidCount: number; // transaksi bersih = txCount - voidCount
+  tax?: number; // pajak yang dipungut (tidak termasuk revenue)
+  service?: number; // service charge (tidak termasuk revenue)
   itemsSold: number;
   byPayment: Partial<Record<PaymentMethod, number>>;
   byHour?: Record<string, number>; // hanya di dailySummaries
   products: Record<string, ProductStat>; // key = productId
   updatedAt: Timestamp;
+}
+
+// pos_businesses/{bizId}/settings/general   (hanya owner yang boleh mengubah)
+export interface BankAccount {
+  bank: string;
+  number: string;
+  holder: string;
+}
+export interface Settings {
+  businessName: string;
+  phone: string;
+  npwp: string;
+  taxEnabled: boolean;
+  taxName: string; // "PB1" atau "PPN"
+  taxRate: number; // persen, dari (subtotal - diskon + service)
+  serviceRate: number; // persen, 0 = tidak ada service charge
+  receiptFooter: string;
+  banks: BankAccount[]; // dicetak di struk & penawaran
+  updatedAt?: Timestamp;
+}
+
+// pos_businesses/{bizId}/customers/{autoId}   (dipakai bersama semua cabang)
+export interface Customer {
+  name: string;
+  phone: string; // hanya angka, "0812..."
+  email: string;
+  note: string;
+  totalSpent: number; // omzet bersih dari transaksi yang tidak dibatalkan
+  visitCount: number;
+  lastVisitAt?: Timestamp;
+  lastTxId?: string; // transaksi terakhir yang mengubah angka di atas (dicek rules)
+  createdAt: Timestamp;
+}
+
+// pos_businesses/{bizId}/suppliers/{autoId}
+export interface Supplier {
+  name: string;
+  contact: string; // nama orang yang dihubungi
+  phone: string;
+  email: string;
+  address: string;
+  note: string;
+  active: boolean;
+  createdAt: Timestamp;
+}
+
+export interface PurchaseItem {
+  productId: string;
+  name: string;
+  sku: string;
+  qty: number;
+  cost: number; // harga beli per unit
+}
+
+// pos_businesses/{bizId}/purchaseOrders/{autoId}
+export interface PurchaseOrder {
+  number: string; // "PO-BDG-20261217-7KQ"
+  storeId: string;
+  storeName: string;
+  supplierId: string;
+  supplierName: string;
+  items: PurchaseItem[];
+  total: number;
+  status: "draft" | "ordered" | "received" | "cancelled";
+  note: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: Timestamp;
+  orderedAt?: Timestamp;
+  receivedAt?: Timestamp;
+  receivedBy?: string;
+  receivedByName?: string;
+  cancelledAt?: Timestamp;
+}
+
+export interface TransferItem {
+  productId: string;
+  name: string;
+  sku: string;
+  qty: number;
+}
+
+// pos_businesses/{bizId}/transfers/{autoId}
+// Dua langkah: cabang asal mengirim (stok asal berkurang), cabang tujuan menerima (stok tujuan bertambah).
+export interface Transfer {
+  number: string; // "TRF-BDG-20261217-4XM"
+  fromStoreId: string;
+  fromStoreName: string;
+  toStoreId: string;
+  toStoreName: string;
+  items: TransferItem[];
+  itemCount: number;
+  status: "sent" | "received" | "cancelled";
+  note: string;
+  sentBy: string;
+  sentByName: string;
+  sentAt: Timestamp;
+  receivedBy?: string;
+  receivedByName?: string;
+  receivedAt?: Timestamp;
+  cancelledAt?: Timestamp;
+}
+
+export interface QuoteItem {
+  productId: string;
+  name: string;
+  sku: string;
+  qty: number;
+  price: number; // harga yang ditawarkan (boleh beda dari harga katalog)
+}
+
+// pos_businesses/{bizId}/quotations/{autoId}
+export interface Quotation {
+  number: string; // "QUO-BDG-20261217-2PF"
+  storeId: string;
+  storeName: string;
+  customerId?: string;
+  customerName: string;
+  customerContact: string;
+  items: QuoteItem[];
+  subtotal: number;
+  discount: number;
+  total: number; // sebelum pajak; pajak dihitung saat jadi transaksi
+  validUntil: string; // dateKey WIB
+  note: string;
+  status: "draft" | "sent" | "accepted" | "rejected" | "converted";
+  createdBy: string;
+  createdByName: string;
+  createdAt: Timestamp;
+  txId?: string;
+  txNumber?: string;
+  convertedAt?: Timestamp;
 }

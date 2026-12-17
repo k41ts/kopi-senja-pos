@@ -2,6 +2,7 @@
 
 import { Check, Printer } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useSettings } from "@/components/org/use-records";
 import { jamWib, longDate, num, rupiah } from "@/lib/format";
 import { PAYMENT_LABEL } from "@/lib/pos/dashboard";
 import { jakartaKeys } from "@/lib/pos/pos-service";
@@ -16,7 +17,13 @@ export interface ReceiptData {
   lines: PricedLine[];
   subtotal: number;
   discount: number;
+  service?: number;
+  serviceRate?: number;
+  tax?: number;
+  taxRate?: number;
+  taxName?: string;
   total: number;
+  customerName?: string;
   method: PaymentMethod;
   cash?: number;
   change?: number;
@@ -29,6 +36,8 @@ export interface ReceiptData {
  */
 export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onNew: () => void; mode?: "sale" | "reprint" }) {
   const newBtn = useRef<HTMLButtonElement>(null);
+  const settings = useSettings();
+  const biz = settings.status === "ready" ? settings.data : null;
   useEffect(() => {
     newBtn.current?.focus();
     if (mode !== "reprint") return;
@@ -58,9 +67,11 @@ export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onN
 
         <div id="receipt" className="num mt-5 rounded-lg border border-border bg-surface px-5 py-6 text-[13px] leading-5">
           <div className="text-center">
-            <p className="text-base font-bold">El Robusta</p>
+            <p className="text-base font-bold">{biz?.businessName || "El Robusta"}</p>
             <p>{data.store.address}</p>
             <p>{data.store.city}</p>
+            {biz?.phone && <p>Telp {biz.phone}</p>}
+            {biz?.npwp && <p>NPWP {biz.npwp}</p>}
           </div>
           {mode === "reprint" && (
             <p className="mt-3 text-center font-bold">{data.voided ? "DIBATALKAN" : "SALINAN"}</p>
@@ -71,6 +82,7 @@ export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onN
           </div>
           <p>{longDate(jakartaKeys(data.at).dateKey)}</p>
           <p>Kasir: {data.cashier}</p>
+          {data.customerName && <p>Pelanggan: {data.customerName}</p>}
 
           <ul className="mt-3 border-t border-dashed border-control pt-3">
             {data.lines.map((l) => (
@@ -97,6 +109,20 @@ export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onN
                 <dd>−{rupiah(data.discount)}</dd>
               </div>
             )}
+            {!!data.service && (
+              <div className="flex justify-between">
+                <dt>Service {data.serviceRate}%</dt>
+                <dd>{rupiah(data.service)}</dd>
+              </div>
+            )}
+            {!!data.tax && (
+              <div className="flex justify-between">
+                <dt>
+                  {data.taxName ?? "Pajak"} {data.taxRate}%
+                </dt>
+                <dd>{rupiah(data.tax)}</dd>
+              </div>
+            )}
             <div className="flex justify-between text-sm font-bold">
               <dt>Total</dt>
               <dd>{rupiah(data.total)}</dd>
@@ -112,7 +138,17 @@ export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onN
               </div>
             )}
           </dl>
-          <p className="mt-4 border-t border-dashed border-control pt-3 text-center">Terima kasih, sampai jumpa lagi.</p>
+          {data.method === "transfer" && biz && biz.banks.length > 0 && (
+            <div className="mt-3 border-t border-dashed border-control pt-3">
+              <p>Transfer ke:</p>
+              {biz.banks.map((b) => (
+                <p key={b.bank + b.number}>
+                  {b.bank} {b.number} a.n. {b.holder}
+                </p>
+              ))}
+            </div>
+          )}
+          <p className="mt-4 border-t border-dashed border-control pt-3 text-center">{biz ? biz.receiptFooter : "Terima kasih, sampai jumpa lagi."}</p>
         </div>
 
         <div className="mt-4 flex gap-2">
