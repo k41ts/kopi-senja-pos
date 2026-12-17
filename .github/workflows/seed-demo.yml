@@ -1,10 +1,16 @@
 name: Seed ulang data demo
 
-# Tiap pagi 05.00 WIB (22.00 UTC hari sebelumnya): isi ulang transaksi sampai "sekarang"
-# dan hapus semua yang diubah pengunjung demo. Bisa juga dijalankan manual dari tab Actions.
+# Dua kali sehari di jam buka (10.00 dan 15.00 WIB = 03.00 dan 08.00 UTC): isi ulang transaksi
+# sampai jam sekarang dan hapus semua yang diubah pengunjung demo. Jangan dijadwalkan sebelum
+# jam 07.00 WIB: seed hanya menulis penjualan hari ini sampai jam berjalan, jadi dashboard
+# "Hari ini" akan Rp0. Satu kali jalan ≈ 5rb write + 5rb delete; batas Spark 20rb/hari,
+# jadi jangan lebih dari 3 kali sehari. Bisa juga dijalankan manual dari tab Actions.
 on:
   schedule:
-    - cron: "0 22 * * *"
+    - cron: "0 3,8 * * *"
+  push:
+    branches: [master]
+    paths: [.github/workflows/seed-demo.yml]
   workflow_dispatch:
 
 concurrency:

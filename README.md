@@ -75,13 +75,13 @@ Undangan disimpan di `invites/{email}`. Saat orang dengan email itu membuat akun
 
 ## Data demo dan waktu
 
-Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya demo publik selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` tiap pagi pukul 05.00 WIB, dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
+Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya demo publik selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
 - secret `DEMO_PASSWORD`: sama dengan `NEXT_PUBLIC_DEMO_PASSWORD` di Vercel,
 - variable `FIREBASE_PROJECT_ID`: ID project Firebase.
 
-GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 5.000 write, masih jauh di bawah batas gratis harian.
+Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 5.000 write, masih jauh di bawah batas gratis harian.
 
 ## Struktur
 
