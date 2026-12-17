@@ -11,7 +11,8 @@ import { LineChart } from "@/components/line-chart";
 import { changeRatio, dayName, num, pct, rupiah, rupiahShort } from "@/lib/format";
 import { type SummaryDoc, type Totals, avgTicket, margin, sumTotals } from "@/lib/pos/dashboard";
 import { jakartaKeys } from "@/lib/pos/pos-service";
-import { activeDays, daysInMonth, downloadText, monthKeys, monthLabel, prevMonth, summaryCsv } from "@/lib/pos/report";
+import { activeDays, daysInMonth, monthKeys, monthLabel, prevMonth, summarySheets } from "@/lib/pos/report";
+import { downloadXlsx } from "@/lib/pos/xlsx";
 import type { Member } from "@/lib/pos/types";
 import { type MonthData, useMonthData, useMonths } from "./use-report";
 
@@ -274,7 +275,7 @@ export function ReportView({ member }: { member: Member; uid: string }) {
     if (data.status !== "ready" || !month || !today) return;
     const keys = monthKeys(month, month === today.slice(0, 7) ? today : undefined);
     const rows = scope === "ALL" ? stores : stores.filter((s) => s.id === scope);
-    downloadText(`el-robusta-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.csv`, summaryCsv(data.data.daily, rows, keys));
+    downloadXlsx(`el-robusta-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.xlsx`, summarySheets(data.data.daily, rows, keys));
   }
 
   const selectCls = "h-9 rounded-md border border-control bg-surface px-2 font-medium outline-none focus:border-ink";
@@ -319,7 +320,7 @@ export function ReportView({ member }: { member: Member; uid: string }) {
             className="flex h-9 items-center gap-2 rounded-md border border-control bg-surface px-3 font-medium hover:border-ink disabled:opacity-60"
           >
             <Download size={16} strokeWidth={1.5} aria-hidden />
-            Unduh CSV
+            Unduh Excel
           </button>
         </div>
       </div>

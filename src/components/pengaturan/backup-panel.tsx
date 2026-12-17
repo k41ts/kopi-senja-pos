@@ -10,6 +10,8 @@ import { netOf } from "@/lib/pos/charges";
 import { jakartaKeys } from "@/lib/pos/pos-service";
 import { downloadText, monthLabel, prevMonth } from "@/lib/pos/report";
 import type { SaleTransaction } from "@/lib/pos/types";
+import { PAYMENT_LABEL } from "@/lib/pos/dashboard";
+import { downloadXlsx } from "@/lib/pos/xlsx";
 
 const biz = () => doc(db, "pos_businesses", BIZ_ID);
 const MASTER = ["settings", "stores", "categories", "products", "members", "customers", "suppliers"] as const;
@@ -24,10 +26,6 @@ function plain(v: unknown): unknown {
   return v;
 }
 
-const csvCell = (x: unknown) => {
-  const s = String(x ?? "");
-  return /[",\n;]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-};
 
 export function BackupPanel() {
   const today = jakartaKeys().dateKey.slice(0, 7);
@@ -64,13 +62,13 @@ export function BackupPanel() {
       const rows = snap.docs
         .map((d) => d.data() as SaleTransaction)
         .sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
-      const head = ["Nomor", "Tanggal", "Jam", "Cabang", "Kasir", "Pelanggan", "Item", "Subtotal", "Diskon", "Omzet bersih", "Service", "Pajak", "Dibayar", "HPP", "Metode", "Status"];
-      const lines = rows.map((t) =>
-        [t.number, t.dateKey, t.createdAt?.toDate().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }), t.storeName, t.cashierName, t.customerName ?? "", t.itemCount, t.subtotal, t.discount, netOf(t), t.service ?? 0, t.tax ?? 0, t.total, t.totalCost, t.paymentMethod, t.status === "void" ? "Dibatalkan" : "Selesai"]
-          .map(csvCell)
-          .join(","),
-      );
-      downloadText(`el-robusta-transaksi-${month}.csv`, "﻿" + [head.join(","), ...lines].join("\r\n"));
+      const header = ["Nomor", "Tanggal", "Jam", "Cabang", "Kasir", "Pelanggan", "Item", "Subtotal", "Diskon", "Omzet bersih", "Service", "Pajak", "Dibayar", "HPP", "Metode", "Status"];
+      const lines = rows.map((t) => [
+        t.number, t.dateKey, t.createdAt?.toDate().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }),
+        t.storeName, t.cashierName, t.customerName ?? "", t.itemCount, t.subtotal, t.discount, netOf(t), t.service ?? 0, t.tax ?? 0, t.total, t.totalCost,
+        PAYMENT_LABEL[t.paymentMethod] ?? t.paymentMethod, t.status === "void" ? "Dibatalkan" : "Selesai",
+      ]);
+      downloadXlsx(`el-robusta-transaksi-${month}.xlsx`, [{ name: `Transaksi ${month}`, header, rows: lines, money: [7, 8, 9, 10, 11, 12, 13] }]);
       setMsg({ ok: true, text: `${num(rows.length)} transaksi ${monthLabel(month)} diunduh.` });
     } catch {
       setMsg({ ok: false, text: "Gagal mengunduh. Periksa koneksi lalu coba lagi." });
@@ -92,7 +90,7 @@ export function BackupPanel() {
         </div>
         <div>
           <p className="font-medium">Transaksi per bulan</p>
-          <p className="mt-0.5 text-muted">CSV untuk Excel atau akuntan, satu baris per struk termasuk yang dibatalkan.</p>
+          <p className="mt-0.5 text-muted">File Excel untuk akuntan, satu baris per struk termasuk yang dibatalkan.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <label htmlFor="bk-month" className="sr-only">
               Bulan

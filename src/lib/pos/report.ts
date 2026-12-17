@@ -2,6 +2,7 @@
 
 import type { StoreRow } from "@/components/dashboard/use-dashboard-data";
 import type { SummaryDoc } from "./dashboard";
+import type { Cell, SheetSpec } from "./xlsx";
 
 const monthFmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", month: "long", year: "numeric" });
 /** "2026-12" → "Desember 2026" */
@@ -37,19 +38,31 @@ export function activeDays(daily: SummaryDoc[], month: string, today: string) {
   return monthKeys(month, month === today.slice(0, 7) ? today : undefined).filter((k) => k >= first);
 }
 
-/** Satu baris per tanggal per cabang. Titik koma + BOM supaya langsung rapi di Excel berbahasa Indonesia. */
-export function summaryCsv(docs: SummaryDoc[], stores: StoreRow[], keys: string[]) {
-  const header = ["Tanggal", "Cabang", "Omzet", "HPP", "Laba kotor", "Struk", "Dibatalkan", "Barang terjual"];
-  const lines = [header.join(";")];
+/**
+ * Workbook ringkasan: sheet "Harian" (satu baris per tanggal per cabang) dan "Per cabang"
+ * (total periode). Dipakai dashboard dan laporan.
+ */
+export function summarySheets(docs: SummaryDoc[], stores: StoreRow[], keys: string[]): SheetSpec[] {
+  const money = [2, 3, 4];
+  const daily: Cell[][] = [];
+  const totals = new Map(stores.map((s) => [s.id, { revenue: 0, cost: 0, gp: 0, struk: 0, voids: 0, items: 0 }]));
   for (const key of keys) {
     for (const s of stores) {
       const d = docs.find((x) => x.scope === s.id && x.key === key);
-      lines.push(
-        [key, s.name, d?.revenue ?? 0, d?.cost ?? 0, d?.grossProfit ?? 0, (d?.txCount ?? 0) - (d?.voidCount ?? 0), d?.voidCount ?? 0, d?.itemsSold ?? 0].join(";"),
-      );
+      const row = { revenue: d?.revenue ?? 0, cost: d?.cost ?? 0, gp: d?.grossProfit ?? 0, struk: (d?.txCount ?? 0) - (d?.voidCount ?? 0), voids: d?.voidCount ?? 0, items: d?.itemsSold ?? 0 };
+      daily.push([key, s.name, row.revenue, row.cost, row.gp, row.struk, row.voids, row.items]);
+      const t = totals.get(s.id)!;
+      for (const k of Object.keys(row) as (keyof typeof row)[]) t[k] += row[k];
     }
   }
-  return "﻿" + lines.join("\r\n");
+  const perStore: Cell[][] = stores.map((s) => {
+    const t = totals.get(s.id)!;
+    return [s.name, t.revenue, t.cost, t.gp, t.revenue ? Math.round((t.gp / t.revenue) * 1000) / 10 : 0, t.struk, t.voids, t.items, t.struk ? Math.round(t.revenue / t.struk) : 0];
+  });
+  return [
+    { name: "Harian", header: ["Tanggal", "Cabang", "Omzet bersih", "HPP", "Laba kotor", "Struk", "Dibatalkan", "Barang terjual"], rows: daily, money },
+    { name: "Per cabang", header: ["Cabang", "Omzet bersih", "HPP", "Laba kotor", "Margin (%)", "Struk", "Dibatalkan", "Barang terjual", "Rata-rata per struk"], rows: perStore, money: [1, 2, 3, 8] },
+  ];
 }
 
 export function downloadText(filename: string, text: string, type = "text/csv;charset=utf-8") {

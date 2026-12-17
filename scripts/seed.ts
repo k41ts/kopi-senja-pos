@@ -4,7 +4,8 @@
  *   npx tsx seed.ts --dry-run          # cuma generate + cek, tanpa nulis apa pun
  *   npx tsx seed.ts                    # tulis ke Firestore
  *   npx tsx seed.ts --reset            # hapus data demo lama dulu, lalu tulis ulang
- *   npx tsx seed.ts --days=30          # jumlah hari histori (default 60)
+ *   npx tsx seed.ts --days=30          # jumlah hari ringkasan (default 60)
+ *   npx tsx seed.ts --tx-days=14       # jumlah hari dokumen struk (default 21)
  *
  * Env:
  *   OWNER_EMAIL                        # email Google owner; akun owner demo tidak dibuat
@@ -36,6 +37,13 @@ const numOpt = (name: string, def: number) => {
 };
 
 const DAYS = numOpt("days", 60);
+// Ringkasan (dashboard, laporan) mencakup DAYS hari; dokumen struk hanya TX_DAYS hari terakhir dan
+// riwayat stok MOVE_DAYS hari, supaya satu kali seed tetap di bawah WRITE_BUDGET (kuota Spark 20rb/hari,
+// dipakai 2 seed terjadwal + 1 manual + pemakaian aplikasi).
+const TX_DAYS = numOpt("tx-days", 21);
+const MOVE_DAYS = 14;
+const SALE_MOVE_DAYS = 2;
+const WRITE_BUDGET = 6500;
 const RESET = hasFlag("reset");
 const DRY_RUN = hasFlag("dry-run");
 const BIZ_ID = "demo-kopi-senja";
@@ -66,18 +74,19 @@ const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 // ---------- data master ----------
 
 const STORES = [
-  { id: "store-bdg", code: "BDG", name: "El Robusta - Bandung", city: "Bandung", address: "Jl. Braga No. 21", traffic: 1.0 },
-  { id: "store-jks", code: "JKS", name: "El Robusta - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88", traffic: 1.3 },
-  { id: "store-sby", code: "SBY", name: "El Robusta - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45", traffic: 0.85 },
+  { id: "store-bdg", code: "BDG", name: "El Robusta - Bandung", city: "Bandung", address: "Jl. Braga No. 21" },
+  { id: "store-jks", code: "JKS", name: "El Robusta - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88" },
+  { id: "store-sby", code: "SBY", name: "El Robusta - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45" },
 ] as const;
+type StoreId = (typeof STORES)[number]["id"];
 
 const CATEGORIES = [
-  { id: "cat-kopi", name: "Kopi", sku: "KOP", costRatio: 0.3, minQty: 15, unit: "cup" },
-  { id: "cat-nonkopi", name: "Non-Kopi", sku: "NKP", costRatio: 0.3, minQty: 15, unit: "cup" },
-  { id: "cat-teh", name: "Teh", sku: "TEH", costRatio: 0.25, minQty: 15, unit: "cup" },
-  { id: "cat-makanan", name: "Makanan", sku: "MKN", costRatio: 0.45, minQty: 10, unit: "porsi" },
-  { id: "cat-snack", name: "Snack & Pastry", sku: "SNK", costRatio: 0.4, minQty: 10, unit: "pcs" },
-  { id: "cat-retail", name: "Retail", sku: "RTL", costRatio: 0.6, minQty: 5, unit: "pcs" },
+  { id: "cat-kopi", name: "Kopi", sku: "KOP", costRatio: 0.3, unit: "cup" },
+  { id: "cat-nonkopi", name: "Non-Kopi", sku: "NKP", costRatio: 0.3, unit: "cup" },
+  { id: "cat-teh", name: "Teh", sku: "TEH", costRatio: 0.25, unit: "cup" },
+  { id: "cat-makanan", name: "Makanan", sku: "MKN", costRatio: 0.45, unit: "porsi" },
+  { id: "cat-snack", name: "Snack & Pastry", sku: "SNK", costRatio: 0.4, unit: "pcs" },
+  { id: "cat-retail", name: "Retail", sku: "RTL", costRatio: 0.6, unit: "pcs" },
 ] as const;
 
 // [kategori, nama, harga, popularitas]
@@ -125,8 +134,11 @@ const PRODUCT_LIST: [string, string, number, number][] = [
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+// HPP tidak seragam per kategori: tiap produk punya resep sendiri (RNG terpisah, transaksi tidak bergeser)
+const costRand = mulberry32(11);
 const PRODUCTS = PRODUCT_LIST.map(([categoryId, name, price, popularity], i) => {
   const cat = CATEGORIES.find((c) => c.id === categoryId)!;
+  const ratio = cat.costRatio + (costRand() - 0.5) * 0.1;
   return {
     id: `p-${slug(name)}`,
     name,
@@ -134,37 +146,140 @@ const PRODUCTS = PRODUCT_LIST.map(([categoryId, name, price, popularity], i) => 
     categoryId,
     categoryName: cat.name,
     price,
-    cost: Math.round((price * cat.costRatio) / 100) * 100,
+    cost: Math.max(500, Math.round((price * ratio) / 500) * 500),
     unit: cat.unit,
-    minQty: cat.minQty,
     popularity,
   };
 });
+type Product = (typeof PRODUCTS)[number];
+const P = (name: string) => PRODUCTS.find((p) => p.name === name)!;
+
+const PASTRY = new Set(["Croissant Butter", "Pain au Chocolat", "Banana Bread", "Donat Gula"]);
+const FRIED = new Set(["Kentang Goreng", "Pisang Goreng Keju", "Cireng Rujak"]);
 
 // owner diganti akun asli (OWNER_EMAIL) di main() sebelum data dibuat
 const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds: string[] }[] = [
   { uid: "demo-owner", name: "Raka Pratama", email: "owner@elrobusta.test", role: "owner", storeIds: [] },
   { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@elrobusta.test", role: "manager", storeIds: ["store-bdg"] },
+  { uid: "demo-manager-jks", name: "Rudi Hartanto", email: "manager.jks@elrobusta.test", role: "manager", storeIds: ["store-jks"] },
+  { uid: "demo-manager-sby", name: "Arief Setiadi", email: "manager.sby@elrobusta.test", role: "manager", storeIds: ["store-sby"] },
   { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@elrobusta.test", role: "cashier", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-bdg-2", name: "Nur Aisyah", email: "kasir2.bdg@elrobusta.test", role: "cashier", storeIds: ["store-bdg"] },
   { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@elrobusta.test", role: "cashier", storeIds: ["store-jks"] },
+  { uid: "demo-kasir-jks-2", name: "Michael Hartono", email: "kasir2.jks@elrobusta.test", role: "cashier", storeIds: ["store-jks"] },
   { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
+  { uid: "demo-kasir-sby-2", name: "Dewi Kumalasari", email: "kasir2.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
 ];
+const member = (uid: string) => MEMBERS.find((m) => m.uid === uid)!;
+const managerOf = (storeId: string) => MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(storeId)) ?? MEMBERS[0];
 
-// pola ramai per jam (buka 07.00, tutup 22.00)
-const HOUR_WEIGHTS = [
-  [7, 3], [8, 6], [9, 5], [10, 3], [11, 4], [12, 8], [13, 7], [14, 4],
-  [15, 4], [16, 6], [17, 7], [18, 8], [19, 9], [20, 7], [21, 4],
-] as const;
+/** Shift pagi 07–15, sore 15–22. Tiap kasir libur satu hari seminggu; rekannya menutup seharian. */
+const SHIFTS: Record<StoreId, { pagi: string; sore: string; offPagi: number; offSore: number }> = {
+  "store-bdg": { pagi: "demo-kasir-bdg", sore: "demo-kasir-bdg-2", offPagi: 2, offSore: 4 },
+  "store-jks": { pagi: "demo-kasir-jks", sore: "demo-kasir-jks-2", offPagi: 6, offSore: 0 },
+  "store-sby": { pagi: "demo-kasir-sby", sore: "demo-kasir-sby-2", offPagi: 3, offSore: 1 },
+};
+function cashierFor(storeId: StoreId, dow: number, hour: number) {
+  const s = SHIFTS[storeId];
+  const pagi = hour < 15;
+  if (pagi && dow === s.offPagi) return member(s.sore);
+  if (!pagi && dow === s.offSore) return member(s.pagi);
+  return member(pagi ? s.pagi : s.sore);
+}
 
-const PAYMENT_WEIGHTS = [["qris", 55], ["cash", 30], ["debit", 10], ["transfer", 5]] as const;
-const VOID_REASONS = ["Salah input pesanan", "Pelanggan batal", "Double input", "Salah metode bayar"];
+// Karakter tiap cabang. jam: bobot 07.00 … 21.00 (15 angka).
+interface Profile {
+  base: number; weekend: number; rain: number;
+  hours: readonly number[]; weekendHours: readonly number[];
+  taste: Record<string, number>;
+  pay: readonly (readonly [PaymentMethod, number])[];
+}
+const PROFILES: Record<StoreId, Profile> = {
+  // Braga: wisatawan, ramai sore-malam dan akhir pekan, banyak yang beli biji kopi untuk oleh-oleh
+  "store-bdg": {
+    base: 50, weekend: 1.4, rain: 0.25,
+    hours: [2, 4, 5, 5, 5, 7, 7, 6, 7, 8, 8, 8, 9, 8, 5],
+    weekendHours: [2, 3, 5, 6, 7, 8, 8, 8, 9, 9, 9, 9, 10, 9, 6],
+    taste: { "Kopi Susu Aren": 1.3, "Pisang Goreng Keju": 1.4, "Cireng Rujak": 1.7, "V60 Manual Brew": 1.4, "Teh Tarik": 1.2,
+      "Biji Kopi Arabika Gayo 250g": 1.8, "Biji Kopi Robusta Temanggung 250g": 1.7, "Drip Bag isi 10": 1.8, "Tumbler El Robusta": 1.5 },
+    pay: [["qris", 55], ["cash", 28], ["debit", 12], ["transfer", 5]],
+  },
+  // Senopati: perkantoran, puncak pagi & makan siang, akhir pekan lebih sepi
+  "store-jks": {
+    base: 64, weekend: 0.78, rain: 0.2,
+    hours: [6, 10, 8, 4, 4, 9, 8, 4, 5, 6, 6, 6, 7, 6, 4],
+    weekendHours: [2, 3, 5, 6, 6, 7, 7, 6, 6, 7, 7, 8, 8, 7, 5],
+    taste: { Americano: 1.6, "Flat White": 1.8, "Cafe Latte": 1.3, "V60 Manual Brew": 1.5, "Matcha Latte": 1.3, "Chicken Katsu Rice": 1.3,
+      "Croissant Butter": 1.3, "Cireng Rujak": 0.5, "Pisang Goreng Keju": 0.6 },
+    pay: [["qris", 58], ["cash", 15], ["debit", 21], ["transfer", 6]],
+  },
+  // Tunjungan: panas, minuman dingin laris, ramai setelah matahari terbenam
+  "store-sby": {
+    base: 41, weekend: 1.2, rain: 0.12,
+    hours: [2, 4, 4, 3, 3, 5, 5, 4, 5, 6, 7, 9, 10, 9, 6],
+    weekendHours: [2, 3, 4, 4, 4, 5, 5, 5, 6, 7, 8, 10, 11, 10, 7],
+    taste: { "Cold Brew": 1.8, "Thai Tea": 1.6, "Lychee Tea": 1.4, "Lemon Tea": 1.4, Espresso: 0.6, "V60 Manual Brew": 0.6, Cappuccino: 0.8,
+      "Rice Bowl Cakalang": 1.4, "Mie Goreng Jawa": 1.3, "Kentang Goreng": 1.3 },
+    pay: [["qris", 47], ["cash", 37], ["debit", 11], ["transfer", 5]],
+  },
+};
+
+type Daypart = "pagi" | "siang" | "sore" | "malam";
+const daypart = (h: number): Daypart => (h <= 10 ? "pagi" : h <= 14 ? "siang" : h <= 17 ? "sore" : "malam");
+const DAYPART_MIX: Record<Daypart, Record<string, number>> = {
+  pagi: { "cat-kopi": 1.4, "cat-nonkopi": 0.7, "cat-teh": 0.6, "cat-makanan": 0.6, "cat-snack": 1.2, "cat-retail": 0.8 },
+  siang: { "cat-kopi": 0.9, "cat-nonkopi": 0.9, "cat-teh": 1.3, "cat-makanan": 2.4, "cat-snack": 0.7, "cat-retail": 1 },
+  sore: { "cat-kopi": 1, "cat-nonkopi": 1.4, "cat-teh": 1.5, "cat-makanan": 0.6, "cat-snack": 1.4, "cat-retail": 1.2 },
+  malam: { "cat-kopi": 1, "cat-nonkopi": 1.1, "cat-teh": 1, "cat-makanan": 1.5, "cat-snack": 1.3, "cat-retail": 0.9 },
+};
+const LINES: Record<Daypart, readonly (readonly [number, number])[]> = {
+  pagi: [[1, 64], [2, 27], [3, 7], [4, 2]],
+  siang: [[1, 47], [2, 33], [3, 14], [4, 6]],
+  sore: [[1, 54], [2, 31], [3, 11], [4, 4]],
+  malam: [[1, 50], [2, 33], [3, 13], [4, 4]],
+};
+function productWeight(p: Product, storeId: StoreId, dp: Daypart) {
+  let w = p.popularity * (DAYPART_MIX[dp][p.categoryId] ?? 1) * (PROFILES[storeId].taste[p.name] ?? 1);
+  if (PASTRY.has(p.name)) w *= dp === "pagi" ? 1.6 : dp === "malam" ? 0.6 : 1;
+  if (FRIED.has(p.name)) w *= dp === "pagi" ? 0.25 : dp === "malam" ? 1.4 : 1;
+  if (p.name === "Toast Telur Keju") w *= dp === "pagi" ? 2.2 : 0.7;
+  return w;
+}
+const MIX = new Map(
+  STORES.flatMap((s) => (["pagi", "siang", "sore", "malam"] as const).map((dp) => [`${s.id}|${dp}`, PRODUCTS.map((p) => [p, productWeight(p, s.id, dp)] as const)] as const)),
+);
+
+const VOID_REASONS = ["Salah input pesanan", "Pelanggan batal", "Double input", "Salah metode bayar", "Pesanan tertukar dengan meja lain"];
+
+// ---------- penawaran (sebagian jadi transaksi pesanan besar) ----------
+
+type QPlan = {
+  storeId: StoreId; customerName: string; contact: string; items: [string, number, number][]; discount: number;
+  status: Quotation["status"]; daysAgo: number; validIn: number; note: string; payHour?: number;
+};
+// daysAgo = hari dibuat; untuk "converted", hari dibayar (dibuat 3 hari sebelumnya)
+const QUOTE_PLAN: QPlan[] = [
+  { storeId: "store-jks", customerName: "PT Maju Jaya Abadi", contact: "purchasing@majujaya.example", items: [["Kopi Susu El Robusta", 40, 22000], ["Croissant Butter", 40, 22000]], discount: 0, status: "sent", daysAgo: 2, validIn: 12, note: "Untuk rapat bulanan, diantar ke lantai 8.\nPembayaran DP 50% saat konfirmasi." },
+  { storeId: "store-bdg", customerName: "Komunitas Lari Braga", contact: "", items: [["Americano", 25, 20000], ["Banana Bread", 25, 20000]], discount: 25000, status: "draft", daysAgo: 0, validIn: 14, note: "Minggu pagi setelah fun run" },
+  { storeId: "store-sby", customerName: "Kantor Notaris Wijaya", contact: "admin@notariswijaya.example", items: [["Cold Brew", 15, 26000], ["Pisang Goreng Keju", 10, 20000]], discount: 0, status: "accepted", daysAgo: 4, validIn: 6, note: "" },
+  { storeId: "store-bdg", customerName: "Event Kampus Ganesha", contact: "", items: [["Kopi Susu Aren", 120, 21000]], discount: 0, status: "rejected", daysAgo: 15, validIn: -1, note: "Anggaran panitia tidak cukup" },
+  { storeId: "store-jks", customerName: "Arisan Ibu-ibu Senopati", contact: "", items: [["Caramel Macchiato", 12, 31000], ["Red Velvet Latte", 8, 27000], ["Pain au Chocolat", 20, 25000]], discount: 0, status: "converted", daysAgo: 9, validIn: 0, note: "", payHour: 15 },
+  { storeId: "store-jks", customerName: "Bank Mandala Cabang Senopati", contact: "ga.senopati@bankmandala.example", items: [["Americano", 30, 19000], ["Cafe Latte", 30, 26000], ["Banana Bread", 30, 19000]], discount: 50000, status: "converted", daysAgo: 16, validIn: 0, note: "Training karyawan, antar jam 08.30", payHour: 8 },
+  { storeId: "store-bdg", customerName: "Hotel Braga Heritage", contact: "fnb@bragaheritage.example", items: [["Biji Kopi Arabika Gayo 250g", 10, 85000], ["Drip Bag isi 10", 20, 58000]], discount: 0, status: "converted", daysAgo: 5, validIn: 0, note: "Souvenir tamu akhir tahun", payHour: 14 },
+  { storeId: "store-sby", customerName: "Wedding Andre & Melati", contact: "", items: [["Kopi Susu El Robusta", 150, 20000], ["Lychee Tea", 100, 22000]], discount: 200000, status: "sent", daysAgo: 6, validIn: 20, note: "Booth kopi di resepsi, 3 Januari.\nTermasuk 2 barista dan alat." },
+  { storeId: "store-bdg", customerName: "SMA Negeri Bandung Raya", contact: "", items: [["Teh Tarik", 80, 17000], ["Donat Gula", 80, 10000]], discount: 0, status: "rejected", daysAgo: 30, validIn: -16, note: "" },
+  { storeId: "store-sby", customerName: "PT Sinar Logistik", contact: "hrd@sinarlogistik.example", items: [["Kopi Susu Aren", 25, 24000], ["Nasi Goreng Kampung", 25, 34000]], discount: 0, status: "converted", daysAgo: 12, validIn: 0, note: "Makan siang rapat kerja", payHour: 11 },
+  { storeId: "store-jks", customerName: "Startup Hub Kuningan", contact: "office@startuphub.example", items: [["Cold Brew", 24, 25000], ["Croissant Butter", 24, 22000]], discount: 0, status: "draft", daysAgo: 1, validIn: 13, note: "" },
+  { storeId: "store-bdg", customerName: "Komunitas Fotografi Bandung", contact: "", items: [["Vietnam Drip", 20, 22000], ["Pisang Goreng Keju", 20, 19000]], discount: 0, status: "accepted", daysAgo: 2, validIn: 5, note: "Hunting foto Braga, Sabtu sore" },
+  { storeId: "store-jks", customerName: "Klinik Gigi Senyum Sehat", contact: "", items: [["Matcha Latte", 15, 28000], ["Banana Bread", 15, 19000]], discount: 0, status: "sent", daysAgo: 24, validIn: -10, note: "" },
+];
 
 // ---------- generate transaksi ----------
 
 interface SeedTx {
   id: string;
   number: string;
-  storeId: string;
+  storeId: StoreId;
   storeName: string;
   cashierId: string;
   cashierName: string;
@@ -185,6 +300,9 @@ interface SeedTx {
   voidedAt?: Date;
   voidedBy?: string;
   voidReason?: string;
+  customerId?: string;
+  customerName?: string;
+  quoteId?: string;
 }
 
 function lastDays(n: number) {
@@ -197,83 +315,75 @@ function lastDays(n: number) {
   }
   return out;
 }
+const DAY_LIST = lastDays(DAYS);
+const dayKeyAgo = (n: number) => DAY_LIST[DAY_LIST.length - 1 - n].dateKey;
+const TX_FROM = dayKeyAgo(Math.min(TX_DAYS, DAYS) - 1);
+const MOVE_FROM = dayKeyAgo(Math.min(MOVE_DAYS, DAYS) - 1);
+const SALE_MOVE_FROM = dayKeyAgo(Math.min(SALE_MOVE_DAYS, DAYS) - 1);
+const at = (dateKey: string, h: number, m: number, s = 0) => new Date(`${dateKey}T${pad(h)}:${pad(m)}:${pad(s)}+07:00`);
 
-/** Pembulatan uang tunai ke pecahan yang wajar. */
+/** Uang tunai yang diserahkan: pas, atau dibulatkan ke pecahan yang umum. */
 function cashReceivedFor(total: number) {
-  const options = [total, Math.ceil(total / 10000) * 10000, Math.ceil(total / 50000) * 50000, Math.ceil(total / 100000) * 100000];
-  return pick(options);
+  return weighted([
+    [total, 25],
+    [Math.ceil(total / 10000) * 10000, 25],
+    [Math.ceil(total / 50000) * 50000, 30],
+    [Math.ceil(total / 100000) * 100000, 20],
+  ] as const);
 }
 
-const productWeights = PRODUCTS.map((p) => [p, p.popularity] as const);
+/** Diskon kecil yang wajar: voucher, promo member, potongan rombongan. Dibulatkan ke Rp500. */
+function discountFor(subtotal: number) {
+  const kind = weighted([["pct10", 40], ["pct15", 15], ["voucher5", 25], ["voucher10", 20]] as const);
+  const raw = kind === "pct10" ? subtotal * 0.1 : kind === "pct15" ? subtotal * 0.15 : kind === "voucher5" ? 5000 : 10000;
+  return Math.min(Math.round(raw / 500) * 500, Math.floor(subtotal / 2 / 500) * 500);
+}
 
 function generateTransactions(): SeedTx[] {
-  const days = lastDays(DAYS);
   const nowHour = Number(jakartaKeys().hourKey);
   const nowMinute = new Date().getUTCMinutes(); // WIB = UTC+7, menitnya sama
-  const totalWeight = HOUR_WEIGHTS.reduce((a, [, w]) => a + w, 0);
   const txs: SeedTx[] = [];
   let idCounter = 0;
 
-  days.forEach(({ dateKey, dow }, dayIndex) => {
-    const isToday = dayIndex === days.length - 1;
+  DAY_LIST.forEach(({ dateKey, dow }, dayIndex) => {
+    const isToday = dayIndex === DAY_LIST.length - 1;
     const isWeekend = dow === 0 || dow === 6;
-    const growth = 0.85 + 0.3 * (dayIndex / Math.max(days.length - 1, 1)); // tren naik pelan
+    const dom = Number(dateKey.slice(8));
 
     for (const store of STORES) {
-      const cashier = MEMBERS.find((m) => m.role === "cashier" && m.storeIds.includes(store.id))!;
-      let count = Math.round(22 * store.traffic * (isWeekend ? 1.35 : 1) * growth * (0.8 + rand() * 0.4));
+      const prof = PROFILES[store.id];
+      const rainy = rand() < prof.rain;
+      let f = prof.base * (isWeekend ? prof.weekend : 1);
+      f *= 0.9 + 0.15 * (dayIndex / Math.max(DAY_LIST.length - 1, 1)); // tren naik pelan
+      if (dom >= 25 || dom <= 2) f *= 1.1; // gajian
+      if (dow === 5) f *= 1.08; // Jumat
+      if (rainy) f *= 0.78;
+      f *= 0.88 + rand() * 0.24;
 
+      const baseHours = (isWeekend ? prof.weekendHours : prof.hours).map((w, i) => [7 + i, rainy && i >= 9 ? w * 0.7 : w] as const);
+      const totalWeight = baseHours.reduce((a, [, w]) => a + w, 0);
       // hari ini: jam yang sudah lewat penuh, plus jam berjalan sampai menit sekarang
-      const hours = HOUR_WEIGHTS.filter(([h]) => !isToday || h <= nowHour).map(
-        ([h, w]) => [h, isToday && h === nowHour ? (w * nowMinute) / 60 : w] as const,
-      );
+      const hours = baseHours
+        .filter(([h]) => !isToday || h <= nowHour)
+        .map(([h, w]) => [h, isToday && h === nowHour ? (w * nowMinute) / 60 : w] as const);
       if (hours.length === 0) continue;
+      let count = Math.round(f);
       if (isToday) count = Math.round((count * hours.reduce((a, [, w]) => a + w, 0)) / totalWeight);
 
       const dayTxs: SeedTx[] = [];
-      for (let i = 0; i < count; i++) {
-        const hour = weighted(hours.map(([h, w]) => [h, w] as const));
-        const maxMinute = isToday && hour === nowHour ? Math.max(nowMinute - 1, 0) : 59;
-        const createdAt = new Date(`${dateKey}T${pad(hour)}:${pad(randInt(0, maxMinute))}:${pad(randInt(0, 59))}+07:00`);
-
-        // isi keranjang
-        const lineCount = weighted([[1, 50], [2, 30], [3, 15], [4, 5]] as const);
-        const qtyByProduct = new Map<string, number>();
-        for (let l = 0; l < lineCount; l++) {
-          const p = weighted(productWeights);
-          const qty = p.categoryId === "cat-retail" ? 1 : weighted([[1, 80], [2, 17], [3, 3]] as const);
-          qtyByProduct.set(p.id, (qtyByProduct.get(p.id) ?? 0) + qty);
-        }
-        const items: TransactionItem[] = [...qtyByProduct].map(([productId, qty]) => {
-          const p = PRODUCTS.find((x) => x.id === productId)!;
-          return { productId, name: p.name, sku: p.sku, qty, price: p.price, cost: p.cost, subtotal: p.price * qty };
-        });
-
+      const push = (hour: number, minute: number, items: TransactionItem[], opts: { discount?: number; payment?: PaymentMethod; quote?: QPlan } = {}) => {
+        const createdAt = at(dateKey, hour, minute, randInt(0, 59));
+        const cashier = cashierFor(store.id, dow, hour);
         const subtotal = items.reduce((a, it) => a + it.subtotal, 0);
-        const discount = rand() < 0.08 ? Math.round((subtotal * 0.1) / 100) * 100 : 0;
+        const discount = opts.discount ?? (rand() < 0.07 ? discountFor(subtotal) : 0);
         const total = subtotal - discount;
-        const paymentMethod = weighted(PAYMENT_WEIGHTS);
-        const isVoid = rand() < 0.012;
-
+        const paymentMethod = opts.payment ?? weighted(prof.pay);
+        const isVoid = !opts.quote && rand() < 0.011;
         const tx: SeedTx = {
-          id: `seed-${pad(++idCounter, 6)}`,
-          number: "", // diisi setelah diurutkan
-          storeId: store.id,
-          storeName: store.name,
-          cashierId: cashier.uid,
-          cashierName: cashier.name,
-          items,
-          itemCount: items.reduce((a, it) => a + it.qty, 0),
-          subtotal,
-          discount,
-          total,
-          totalCost: items.reduce((a, it) => a + it.cost * it.qty, 0),
-          paymentMethod,
-          status: isVoid ? "void" : "completed",
-          dateKey,
-          monthKey: dateKey.slice(0, 7),
-          hourKey: pad(hour),
-          createdAt,
+          id: `seed-${pad(++idCounter, 6)}`, number: "", storeId: store.id, storeName: store.name,
+          cashierId: cashier.uid, cashierName: cashier.name, items, itemCount: items.reduce((a, it) => a + it.qty, 0),
+          subtotal, discount, total, totalCost: items.reduce((a, it) => a + it.cost * it.qty, 0), paymentMethod,
+          status: isVoid ? "void" : "completed", dateKey, monthKey: dateKey.slice(0, 7), hourKey: pad(hour), createdAt,
         };
         if (paymentMethod === "cash") {
           tx.cashReceived = cashReceivedFor(total);
@@ -281,10 +391,45 @@ function generateTransactions(): SeedTx[] {
         }
         if (isVoid) {
           tx.voidedAt = new Date(createdAt.getTime() + randInt(2, 15) * 60_000);
-          tx.voidedBy = store.id === "store-bdg" ? "demo-manager-bdg" : MEMBERS[0].uid;
+          tx.voidedBy = managerOf(store.id).uid;
           tx.voidReason = pick(VOID_REASONS);
         }
         dayTxs.push(tx);
+        return tx;
+      };
+
+      for (let i = 0; i < count; i++) {
+        const hour = weighted(hours);
+        const maxMinute = isToday && hour === nowHour ? Math.max(nowMinute - 1, 0) : 59;
+        const dp = daypart(hour);
+        const mix = MIX.get(`${store.id}|${dp}`)!;
+        const qtyByProduct = new Map<string, number>();
+        const lineCount = weighted(LINES[dp]);
+        for (let l = 0; l < lineCount; l++) {
+          const p = weighted(mix);
+          let qty: number = p.categoryId === "cat-retail" ? (rand() < 0.08 ? 2 : 1) : weighted([[1, 82], [2, 15], [3, 3]] as const);
+          // pesanan titipan satu kantor: beberapa gelas sekaligus
+          if (store.id === "store-jks" && dp !== "malam" && p.unit === "cup" && rand() < 0.025) qty = randInt(4, 7);
+          qtyByProduct.set(p.id, (qtyByProduct.get(p.id) ?? 0) + qty);
+        }
+        const items = [...qtyByProduct].map(([productId, qty]) => {
+          const p = PRODUCTS.find((x) => x.id === productId)!;
+          return { productId, name: p.name, sku: p.sku, qty, price: p.price, cost: p.cost, subtotal: p.price * qty };
+        });
+        push(hour, randInt(0, maxMinute), items);
+      }
+
+      // pesanan dari penawaran yang dibayar hari ini
+      for (const [n, q] of QUOTE_PLAN.entries()) {
+        if (q.status !== "converted" || q.storeId !== store.id || dayKeyAgo(q.daysAgo) !== dateKey) continue;
+        if (isToday && (q.payHour ?? 10) >= nowHour) continue;
+        const items = q.items.map(([name, qty, price]) => {
+          const p = P(name);
+          return { productId: p.id, name, sku: p.sku, qty, price, cost: p.cost, subtotal: qty * price };
+        });
+        const tx = push(q.payHour ?? 10, randInt(5, 50), items, { discount: q.discount, payment: "transfer", quote: q });
+        tx.quoteId = `quo-seed-${n + 1}`;
+        tx.customerName = q.customerName;
       }
 
       // nomor struk urut sesuai jam
@@ -387,218 +532,389 @@ function verify(txs: SeedTx[], daily: Map<string, SummaryAcc>, monthly: Map<stri
   return { errors, completedRevenue };
 }
 
-// ---------- inventory ----------
-
-function generateInventory() {
-  return STORES.flatMap((store) =>
-    PRODUCTS.map((p) => {
-      const low = rand() < 0.12; // ~12% stok menipis supaya widget "stok menipis" ada isinya
-      const qty = low ? randInt(0, p.minQty) : randInt(p.minQty + 5, p.categoryId === "cat-retail" ? 40 : 150);
-      return { store, product: p, qty, isLow: qty <= p.minQty };
-    }),
-  );
-}
-
-/** Restock dan stock opname 2 minggu terakhir, supaya riwayat stok di demo terlihat hidup. */
-function generateRecentMovements(inventory: ReturnType<typeof generateInventory>, now: Date) {
-  const NOTES = ["Kiriman supplier", "Belanja pasar pagi", "Kiriman gudang pusat"];
-  const REASONS = ["rusak saat penyimpanan", "kedaluwarsa", "salah hitung shift malam"];
-  return STORES.flatMap((store) => {
-    const items = inventory.filter((i) => i.store.id === store.id);
-    const actor = MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(store.id)) ?? MEMBERS[0];
-    return Array.from({ length: 10 }, (_, k) => {
-      const inv = items[randInt(0, items.length - 1)];
-      // jam buka toko (07.00–20.59 WIB), 1–14 hari lalu
-      const day = jakartaKeys(new Date(now.getTime() - randInt(1, 14) * 86_400_000)).dateKey;
-      const at = new Date(`${day}T${String(randInt(7, 20)).padStart(2, "0")}:${String(randInt(0, 59)).padStart(2, "0")}:00+07:00`);
-      const isCount = k >= 8;
-      const qtyChange = isCount ? -randInt(1, 3) : randInt(2, 6) * 10;
-      return {
-        storeId: store.id, productId: inv.product.id, productName: inv.product.name,
-        type: isCount ? "adjustment" : "restock", qtyChange,
-        qtyAfter: Math.max(inv.qty + randInt(5, 40), qtyChange > 0 ? qtyChange : 0),
-        note: isCount ? `Stock opname: ${REASONS[k % REASONS.length]}` : NOTES[k % NOTES.length],
-        byUid: actor.uid, byName: actor.name, createdAt: at,
-      };
-    });
-  });
-}
-
-// ---------- pelanggan, supplier, pembelian, transfer, penawaran ----------
-// RNG terpisah: menambah data ini tidak menggeser transaksi yang sudah dihasilkan di atas.
+// ---------- simulasi stok, pembelian, transfer ----------
+// Stok dijalankan hari demi hari dari awal periode: penjualan mengurangi, restock/PO/transfer/opname
+// menambah atau mengoreksi. Karena itu qtyAfter di riwayat stok selalu nyambung dengan stok sekarang.
 
 const rx = mulberry32(7);
 const rxInt = (min: number, max: number) => min + Math.floor(rx() * (max - min + 1));
 const rxPick = <T>(arr: readonly T[]) => arr[Math.floor(rx() * arr.length)];
-
-const CUSTOMER_NAMES = [
-  "Andi Wijaya", "Siti Rahmawati", "Budi Santoso", "Dewi Lestari", "Rizky Ramadhan", "Nadia Putri", "Fajar Hidayat",
-  "Ayu Kartika", "Agus Setiawan", "Maya Sari", "Hendra Gunawan", "Intan Permata", "Yoga Pratama", "Citra Maharani",
-  "Reza Firmansyah", "Wulan Septiani", "Ilham Maulana", "Fitri Handayani", "Dodi Kurniawan", "Rina Marlina",
-  "Arif Rahman", "Lia Amelia", "Taufik Hidayah", "Sari Indah", "Bagus Wicaksono", "Novi Anggraeni", "Eko Prasetyo",
-  "Tari Kusuma", "Gilang Saputra", "Mega Puspita", "Hana Safitri", "Yusuf Alamsyah", "Dian Paramitha", "Fikri Akbar",
-  "Laras Ayuningtyas", "Kevin Tanoto",
-];
-const NOTES = ["Less sugar", "Selalu minta es sedikit", "Kantor sebelah, pesan rutin", "Suka oat milk", "", "", "", ""];
-
-interface SeedCustomer { id: string; name: string; phone: string; email: string; note: string; home: string; weight: number;
-  totalSpent: number; visitCount: number; lastVisitAt?: Date; createdAt: Date }
+const roundUp = (n: number, step: number) => Math.max(step, Math.ceil(n / step) * step);
 
 const SUPPLIERS = [
-  { id: "sup-gayo", name: "CV Kopi Gayo Nusantara", contact: "Pak Iwan", address: "Takengon, Aceh Tengah", note: "Biji kopi arabika & robusta" },
-  { id: "sup-bakery", name: "Roti Ibu Ani Bakery", contact: "Bu Ani", address: "Jl. Cihampelas, Bandung", note: "Croissant, pain au chocolat, banana bread, donat" },
-  { id: "sup-susu", name: "Susu Segar Lembang", contact: "Pak Ujang", address: "Lembang, Bandung Barat", note: "Susu segar & UHT" },
-  { id: "sup-aren", name: "UD Gula Aren Lebak", contact: "Bu Eti", address: "Rangkasbitung, Lebak", note: "Gula aren cair" },
-  { id: "sup-kemasan", name: "Toko Kemasan Sinar Jaya", contact: "Koh Ahong", address: "Pasar Pagi, Jakarta Barat", note: "Cup, lid, sedotan, paper bag" },
+  { id: "sup-gayo", name: "CV Kopi Gayo Nusantara", contact: "Pak Iwan", address: "Takengon, Aceh Tengah", note: "Biji kopi arabika & drip bag" },
+  { id: "sup-temanggung", name: "KUB Kopi Temanggung Mulia", contact: "Mas Joko", address: "Kledung, Temanggung", note: "Biji kopi robusta" },
+  { id: "sup-bakery", name: "Roti Ibu Ani Bakery", contact: "Bu Ani", address: "Jl. Cihampelas, Bandung", note: "Pastry harian cabang Bandung" },
+  { id: "sup-bakery-jks", name: "Dapur Roti Kemang", contact: "Mbak Sasa", address: "Jl. Kemang Raya, Jakarta Selatan", note: "Pastry harian cabang Jakarta Selatan" },
+  { id: "sup-bakery-sby", name: "Toko Roti Darmo", contact: "Ci Lina", address: "Jl. Raya Darmo, Surabaya", note: "Pastry harian cabang Surabaya" },
+  { id: "sup-merch", name: "Merchindo Tumbler", contact: "Pak Hendra", address: "Glodok, Jakarta Barat", note: "Tumbler & merchandise" },
+  { id: "sup-susu", name: "Susu Segar Lembang", contact: "Pak Ujang", address: "Lembang, Bandung Barat", note: "Susu segar & UHT, dibayar per nota mingguan" },
+  { id: "sup-aren", name: "UD Gula Aren Lebak", contact: "Bu Eti", address: "Rangkasbitung, Lebak", note: "Gula aren cair, dibayar per nota" },
+  { id: "sup-kemasan", name: "Toko Kemasan Sinar Jaya", contact: "Koh Ahong", address: "Pasar Pagi, Jakarta Barat", note: "Cup, lid, sedotan, paper bag; dibayar per nota" },
 ] as const;
+type Supplier = (typeof SUPPLIERS)[number];
+const supplier = (id: string) => SUPPLIERS.find((s) => s.id === id)!;
+const BAKERY: Record<StoreId, string> = { "store-bdg": "sup-bakery", "store-jks": "sup-bakery-jks", "store-sby": "sup-bakery-sby" };
 
-const P = (name: string) => PRODUCTS.find((p) => p.name === name)!;
-const storeOf = (id: string) => STORES.find((s) => s.id === id)!;
-const managerOf = (storeId: string) => MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(storeId)) ?? MEMBERS[0];
-const docNo = (prefix: string, code: string, d: Date, n: number) => `${prefix}-${code}-${jakartaKeys(d).dateKey.replaceAll("-", "")}-${"K7M3Q9"[n % 6]}${"P2X4R8"[(n * 5) % 6]}${n + 2}`;
-const atDay = (now: Date, daysAgo: number, hour: number) => new Date(`${jakartaKeys(new Date(now.getTime() - daysAgo * 86_400_000)).dateKey}T${pad(hour)}:${pad(rxInt(0, 59))}:00+07:00`);
+/** Barang yang dibeli lewat PO: [supplier, kemasan, hari pengiriman]. Sisanya restock harian biasa. */
+function sourcing(p: Product, storeId: StoreId): { sup: Supplier; pack: number; lead: number } | null {
+  if (PASTRY.has(p.name)) return { sup: supplier(BAKERY[storeId]), pack: 5, lead: 1 };
+  if (p.name === "Biji Kopi Arabika Gayo 250g" || p.name === "Drip Bag isi 10") return { sup: supplier("sup-gayo"), pack: 6, lead: 4 };
+  if (p.name === "Biji Kopi Robusta Temanggung 250g") return { sup: supplier("sup-temanggung"), pack: 6, lead: 3 };
+  if (p.name === "Tumbler El Robusta") return { sup: supplier("sup-merch"), pack: 6, lead: 5 };
+  return null;
+}
+const RESTOCK_NOTE = (p: Product) =>
+  FRIED.has(p.name) ? "Kiriman frozen food" : p.categoryId === "cat-makanan" ? "Belanja bahan dapur" : "Persiapan bahan bar";
 
-function generateExtras(txs: SeedTx[], inventory: ReturnType<typeof generateInventory>, now: Date) {
-  // pelanggan: sebagian kecil pelanggan sering datang, sisanya sesekali; 80% belanja di cabang "rumahnya"
-  const firstDay = new Date(`${lastDays(DAYS)[0].dateKey}T07:00:00+07:00`);
-  const customers: SeedCustomer[] = CUSTOMER_NAMES.map((name, i) => ({
-    id: `cust-${pad(i + 1, 3)}`, name,
-    phone: `0812${pad(rxInt(1000, 9999), 4)}${pad(rxInt(1000, 9999), 4)}`,
-    email: i % 3 === 0 ? `${slug(name).replace("-", ".")}@contoh.example` : "",
-    note: rxPick(NOTES), home: STORES[i % STORES.length].id, weight: i < 8 ? 6 : i < 20 ? 2 : 1,
-    totalSpent: 0, visitCount: 0, createdAt: firstDay,
-  }));
+// transfer antar cabang [hari lalu, asal, tujuan, barang, catatan]
+const TRANSFER_PLAN: [number, StoreId, StoreId, [string, number][], string][] = [
+  [41, "store-jks", "store-bdg", [["Biji Kopi Arabika Gayo 250g", 6]], "Stok Bandung habis, PO baru datang minggu depan"],
+  [33, "store-bdg", "store-sby", [["Drip Bag isi 10", 8]], "Permintaan pelanggan korporat"],
+  [22, "store-sby", "store-jks", [["Tumbler El Robusta", 4]], ""],
+  [13, "store-jks", "store-bdg", [["Biji Kopi Robusta Temanggung 250g", 6]], "Untuk paket oleh-oleh akhir pekan"],
+  [6, "store-jks", "store-bdg", [["Biji Kopi Arabika Gayo 250g", 6]], "Stok Bandung habis untuk pesanan reseller"],
+  [3, "store-bdg", "store-jks", [["Drip Bag isi 10", 6]], ""],
+  [1, "store-sby", "store-jks", [["Biji Kopi Robusta Temanggung 250g", 6], ["Drip Bag isi 10", 4]], "Dikirim via kargo darat"],
+];
+const transitDays = (a: StoreId, b: StoreId) => (a === "store-sby" || b === "store-sby" ? 2 : 1);
+
+const OPNAME_REASONS = ["rusak saat penyimpanan", "kedaluwarsa", "selisih hitung", "tumpah saat penyajian", "dipakai untuk tes resep"];
+// barang yang dipakai skrip uji rules: jangan dibuat menipis
+const KEEP_STOCKED = new Set(["Donat Gula", "Cold Brew", "Banana Bread", "Americano", "Croissant Butter"]);
+
+type Movement = {
+  storeId: string; productId: string; productName: string; type: string; qtyChange: number; qtyAfter: number;
+  refId?: string; note?: string; byUid: string; byName: string; createdAt: Date;
+};
+
+const docNo = (prefix: string, code: string, d: Date) =>
+  `${prefix}-${code}-${jakartaKeys(d).dateKey.replaceAll("-", "")}-${Array.from({ length: 3 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rxInt(0, 31)]).join("")}`;
+
+function simulateStock(txs: SeedTx[]) {
+  const now = new Date();
+  const todayKey = DAY_LIST[DAY_LIST.length - 1].dateKey;
+  const nowHour = Number(jakartaKeys().hourKey);
+
+  // kecepatan jual rata-rata per hari (penjualan selesai, 28 hari terakhir)
+  const recentFrom = dayKeyAgo(Math.min(28, DAYS) - 1);
+  const sold = new Map<string, number>();
+  // pesanan rombongan (penawaran) tidak dihitung sebagai kecepatan jual normal
+  for (const t of txs) if (t.status === "completed" && !t.quoteId && t.dateKey >= recentFrom && t.dateKey < todayKey) for (const it of t.items) {
+    const k = `${t.storeId}|${it.productId}`;
+    sold.set(k, (sold.get(k) ?? 0) + it.qty);
+  }
+  const days = Math.min(28, DAYS) - 1 || 1;
+
+  type Item = { store: (typeof STORES)[number]; product: Product; qty: number; minQty: number; target: number; low: boolean };
+  const items = new Map<string, Item>();
+  for (const store of STORES) for (const p of PRODUCTS) {
+    const vel = (sold.get(`${store.id}|${p.id}`) ?? 0) / days;
+    const retail = p.categoryId === "cat-retail";
+    const minQty = retail ? Math.max(3, Math.ceil(vel * 5)) : PASTRY.has(p.name) ? roundUp(vel, 5) : roundUp(Math.max(10, vel * 1.5), 5);
+    const cover = retail ? 14 : PASTRY.has(p.name) ? 1.5 : FRIED.has(p.name) ? 6 : 4;
+    const target = minQty + (retail ? roundUp(vel * cover, 6) : roundUp(vel * cover, 5));
+    items.set(`${store.id}|${p.id}`, { store, product: p, qty: target, minQty, target, low: false });
+  }
+  // ±10% barang dibiarkan menipis di 6 hari terakhir (supplier telat, lupa belanja)
+  const candidates = [...items.values()].filter((i) => !KEEP_STOCKED.has(i.product.name));
+  for (let n = 0; n < Math.round(items.size * 0.1); n++) candidates.splice(rxInt(0, candidates.length - 1), 1)[0].low = true;
+
+  const movements: Movement[] = [];
+  const purchaseOrders: { id: string; doc: Record<string, unknown> }[] = [];
+  const transfers: { id: string; doc: Record<string, unknown> }[] = [];
+  const keepMove = (m: Movement) => {
+    const key = jakartaKeys(m.createdAt).dateKey;
+    if (m.type === "sale" || m.type === "void" ? key >= SALE_MOVE_FROM : key >= MOVE_FROM) movements.push(m);
+  };
+  const apply = (it: Item, change: number, m: Omit<Movement, "storeId" | "productId" | "productName" | "qtyChange" | "qtyAfter">) => {
+    it.qty += change;
+    if (it.qty < 0) throw new Error(`Stok minus: ${it.store.code} ${it.product.name}`);
+    keepMove({ storeId: it.store.id, productId: it.product.id, productName: it.product.name, qtyChange: change, qtyAfter: it.qty, ...m });
+  };
+
+  // permintaan per hari per barang (untuk restock pagi)
+  const demand = new Map<string, number>();
+  for (const t of txs) if (t.status === "completed") for (const it of t.items) {
+    const k = `${t.dateKey}|${t.storeId}|${it.productId}`;
+    demand.set(k, (demand.get(k) ?? 0) + it.qty);
+  }
+  const demandOn = (dateKey: string, it: Item) => demand.get(`${dateKey}|${it.store.id}|${it.product.id}`) ?? 0;
+
+  // transfer: kirim dan terima jadi kejadian di tanggal masing-masing
+  type TrfEvent = { dateKey: string; storeId: StoreId; time: Date; run: () => void };
+  const trfEvents: TrfEvent[] = [];
+  TRANSFER_PLAN.forEach(([daysAgo, fromId, toId, list, note], n) => {
+    if (daysAgo >= DAYS) return;
+    const sendKey = dayKeyAgo(daysAgo);
+    const sentAt = at(sendKey, 10, rxInt(0, 40));
+    const arriveAgo = daysAgo - transitDays(fromId, toId);
+    const receivedAt = arriveAgo >= 0 ? at(dayKeyAgo(arriveAgo), 14, rxInt(0, 50)) : null;
+    const arrived = receivedAt !== null && receivedAt < now;
+    const from = STORES.find((s) => s.id === fromId)!, to = STORES.find((s) => s.id === toId)!;
+    const sender = managerOf(fromId), receiver = managerOf(toId);
+    const id = `trf-seed-${n + 1}`;
+    const number = docNo("TRF", from.code, sentAt);
+    const doc: Record<string, unknown> = {
+      number, fromStoreId: from.id, fromStoreName: from.name, toStoreId: to.id, toStoreName: to.name, items: [] as unknown[],
+      itemCount: 0, status: arrived ? "received" : "sent", note, sentBy: sender.uid, sentByName: sender.name, sentAt,
+    };
+    if (arrived) Object.assign(doc, { receivedAt, receivedBy: receiver.uid, receivedByName: receiver.name });
+    const shipped: [Product, number][] = [];
+    trfEvents.push({ dateKey: sendKey, storeId: fromId, time: sentAt, run: () => {
+      for (const [name, want] of list) {
+        const it = items.get(`${fromId}|${P(name).id}`)!;
+        // sisakan cukup untuk penjualan sisa hari itu
+        const later = txs
+          .filter((t) => t.storeId === fromId && t.dateKey === sendKey && t.status === "completed" && t.createdAt > sentAt)
+          .reduce((a, t) => a + (t.items.find((x) => x.productId === it.product.id)?.qty ?? 0), 0);
+        const qty = Math.min(want, it.qty - later - 1);
+        if (qty <= 0) continue;
+        shipped.push([it.product, qty]);
+        apply(it, -qty, { type: "transfer_out", refId: id, note: `${number} ke ${to.name}`, byUid: sender.uid, byName: sender.name, createdAt: sentAt });
+      }
+      doc.items = shipped.map(([p, qty]) => ({ productId: p.id, name: p.name, sku: p.sku, qty }));
+      doc.itemCount = shipped.reduce((a, [, q]) => a + q, 0);
+      if (shipped.length) transfers.push({ id, doc });
+    } });
+    if (arrived) trfEvents.push({ dateKey: jakartaKeys(receivedAt!).dateKey, storeId: toId, time: receivedAt!, run: () => {
+      for (const [p, qty] of shipped) {
+        apply(items.get(`${toId}|${p.id}`)!, qty, { type: "transfer_in", refId: id, note: `${number} dari ${from.name}`, byUid: receiver.uid, byName: receiver.name, createdAt: receivedAt! });
+      }
+    } });
+  });
+
+  // penjualan & pembatalan sebagai kejadian
+  const salesByDay = new Map<string, SeedTx[]>();
   for (const t of txs) {
-    if (rx() > 0.2) continue;
-    const pool = customers.filter((c) => (rx() < 0.8 ? c.home === t.storeId : c.home !== t.storeId));
-    const total = pool.reduce((a, c) => a + c.weight, 0);
-    let r = rx() * total;
-    const c = pool.find((x) => (r -= x.weight) < 0) ?? pool[0];
-    (t as SeedTx & { customerId?: string; customerName?: string }).customerId = c.id;
-    (t as SeedTx & { customerName?: string }).customerName = c.name;
+    const list = salesByDay.get(t.dateKey) ?? [];
+    list.push(t);
+    salesByDay.set(t.dateKey, list);
+  }
+
+  for (const [dayIndex, { dateKey, dow }] of DAY_LIST.entries()) {
+    const isToday = dateKey === todayKey;
+    const finalStretch = DAY_LIST.length - 1 - dayIndex < 6;
+    for (const store of STORES) {
+      const mgr = managerOf(store.id);
+      const storeItems = [...items.values()].filter((i) => i.store.id === store.id);
+
+      // 1) pagi: barang yang tidak cukup untuk hari ini dipesan/di-restock
+      const due = new Map<string, { sup: Supplier; lines: [Item, number][] }>();
+      for (const it of storeItems) {
+        const need = demandOn(dateKey, it);
+        if (it.qty - need >= it.minQty) continue;
+        if (it.low && finalStretch) {
+          // dibiarkan menipis: restock seperlunya saja supaya penjualan tetap tercatat
+          if (it.qty >= need) continue;
+          const qty = need - it.qty + rxInt(0, Math.max(1, Math.floor(it.minQty / 2)));
+          const note = sourcing(it.product, store.id) ? "Beli eceran, PO belum datang" : RESTOCK_NOTE(it.product);
+          apply(it, qty, { type: "restock", note, byUid: mgr.uid, byName: mgr.name, createdAt: at(dateKey, 7, rxInt(5, 40)) });
+          continue;
+        }
+        const src = sourcing(it.product, store.id);
+        if (!src) {
+          const qty = roundUp(it.target + need - it.qty, 5);
+          apply(it, qty, { type: "restock", note: RESTOCK_NOTE(it.product), byUid: mgr.uid, byName: mgr.name, createdAt: at(dateKey, 7, rxInt(0, 45)) });
+          continue;
+        }
+        const group = due.get(src.sup.id) ?? { sup: src.sup, lines: [] };
+        group.lines.push([it, roundUp(it.target + need - it.qty, src.pack)]);
+        due.set(src.sup.id, group);
+      }
+      // satu PO per supplier; barang lain dari supplier yang sama ikut ditambah kalau di bawah target
+      for (const { sup, lines } of due.values()) {
+        for (const it of storeItems) {
+          const src = sourcing(it.product, store.id);
+          if (src?.sup.id !== sup.id || lines.some(([x]) => x === it) || it.low) continue;
+          const room = it.target - (it.qty - demandOn(dateKey, it));
+          if (room >= src.pack) lines.push([it, Math.floor(room / src.pack) * src.pack]);
+        }
+        const lead = sourcing(lines[0][0].product, store.id)!.lead;
+        const receivedAt = at(dateKey, lead === 1 ? 7 : 10, rxInt(0, 40));
+        if (isToday && receivedAt > now) continue;
+        const orderedAt = at(dayKeyAgo(Math.min(DAY_LIST.length - 1, DAY_LIST.length - 1 - dayIndex + lead)), lead === 1 ? 16 : 11, rxInt(0, 50));
+        const id = `po-seed-${purchaseOrders.length + 1}`;
+        const number = docNo("PO", store.code, orderedAt);
+        const poItems = lines.map(([it, qty]) => ({ productId: it.product.id, name: it.product.name, sku: it.product.sku, qty, cost: it.product.cost }));
+        purchaseOrders.push({ id, doc: {
+          number, storeId: store.id, storeName: store.name, supplierId: sup.id, supplierName: sup.name, items: poItems,
+          total: poItems.reduce((a, i) => a + i.qty * i.cost, 0), status: "received", note: lead === 1 ? "" : rxPick(["", "", "Bayar transfer setelah barang sampai", "Termin 14 hari"]),
+          createdBy: mgr.uid, createdByName: mgr.name, createdAt: orderedAt, orderedAt,
+          receivedAt, receivedBy: mgr.uid, receivedByName: mgr.name,
+        } });
+        for (const [it, qty] of lines) apply(it, qty, { type: "restock", refId: id, note: `Terima ${number} dari ${sup.name}`, byUid: mgr.uid, byName: mgr.name, createdAt: receivedAt });
+      }
+
+      // 2) sepanjang hari: penjualan, pembatalan, transfer
+      type Ev = { time: Date; run: () => void };
+      const events: Ev[] = [];
+      for (const t of salesByDay.get(dateKey) ?? []) {
+        if (t.storeId !== store.id) continue;
+        events.push({ time: t.createdAt, run: () => {
+          for (const li of t.items) apply(items.get(`${store.id}|${li.productId}`)!, -li.qty, { type: "sale", refId: t.id, byUid: t.cashierId, byName: t.cashierName, createdAt: t.createdAt });
+        } });
+        if (t.status === "void") events.push({ time: t.voidedAt!, run: () => {
+          for (const li of t.items) apply(items.get(`${store.id}|${li.productId}`)!, li.qty, { type: "void", refId: t.id, note: t.voidReason, byUid: mgr.uid, byName: mgr.name, createdAt: t.voidedAt! });
+        } });
+      }
+      for (const e of trfEvents) if (e.dateKey === dateKey && e.storeId === store.id) events.push(e);
+      events.sort((a, b) => a.time.getTime() - b.time.getTime());
+      for (const e of events) e.run();
+
+      // 3) Minggu malam: stock opname beberapa barang
+      if (dow === 0 && !(isToday && nowHour < 22)) {
+        const picks = storeItems.filter((i) => i.qty >= 5 && i.product.categoryId !== "cat-retail");
+        for (let k = 0; k < 4 && picks.length; k++) {
+          const it = picks.splice(rxInt(0, picks.length - 1), 1)[0];
+          const change = rx() < 0.15 ? 1 : -rxInt(1, 3);
+          apply(it, change, { type: "adjustment", note: `Stock opname: ${change > 0 ? "selisih hitung" : rxPick(OPNAME_REASONS)}`, byUid: mgr.uid, byName: mgr.name, createdAt: at(dateKey, 21, rxInt(30, 55)) });
+        }
+      }
+    }
+  }
+
+  // PO yang masih berjalan: dipesan kemarin/hari ini, satu draft, dua yang dibatalkan
+  const open: { storeId: StoreId; sup: string; items: [string, number][]; status: "ordered" | "draft" | "cancelled"; daysAgo: number; note: string }[] = [
+    { storeId: "store-sby", sup: "sup-gayo", items: [["Biji Kopi Arabika Gayo 250g", 12], ["Drip Bag isi 10", 12]], status: "ordered", daysAgo: 1, note: "Bayar transfer setelah barang sampai" },
+    { storeId: "store-bdg", sup: "sup-temanggung", items: [["Biji Kopi Robusta Temanggung 250g", 18]], status: "ordered", daysAgo: 0, note: "Untuk stok libur akhir tahun" },
+    { storeId: "store-jks", sup: "sup-merch", items: [["Tumbler El Robusta", 24]], status: "draft", daysAgo: 0, note: "Tunggu konfirmasi desain warna baru" },
+    { storeId: "store-bdg", sup: "sup-bakery", items: [["Croissant Butter", 30], ["Donat Gula", 40]], status: "cancelled", daysAgo: 9, note: "Pesanan dobel" },
+    { storeId: "store-jks", sup: "sup-gayo", items: [["Drip Bag isi 10", 30]], status: "cancelled", daysAgo: 27, note: "Harga naik, tunggu penawaran baru" },
+  ];
+  for (const spec of open) {
+    const store = STORES.find((s) => s.id === spec.storeId)!;
+    const mgr = managerOf(store.id);
+    let createdAt = at(dayKeyAgo(spec.daysAgo), 11, rxInt(0, 50));
+    if (createdAt > now) createdAt = new Date(now.getTime() - rxInt(10, 50) * 60_000);
+    const sup = supplier(spec.sup);
+    const poItems = spec.items.map(([name, qty]) => ({ productId: P(name).id, name, sku: P(name).sku, qty, cost: P(name).cost }));
+    const doc: Record<string, unknown> = {
+      number: docNo("PO", store.code, createdAt), storeId: store.id, storeName: store.name, supplierId: sup.id, supplierName: sup.name, items: poItems,
+      total: poItems.reduce((a, i) => a + i.qty * i.cost, 0), status: spec.status, note: spec.note, createdBy: mgr.uid, createdByName: mgr.name, createdAt,
+    };
+    if (spec.status !== "draft") doc.orderedAt = createdAt;
+    if (spec.status === "cancelled") doc.cancelledAt = new Date(createdAt.getTime() + 3 * 3_600_000);
+    purchaseOrders.push({ id: `po-seed-${purchaseOrders.length + 1}`, doc });
+  }
+
+  const inventory = [...items.values()].map((i) => ({ store: i.store, product: i.product, qty: i.qty, minQty: i.minQty, isLow: i.qty <= i.minQty }));
+  return { inventory, movements, purchaseOrders, transfers };
+}
+
+// ---------- pelanggan & penawaran ----------
+
+const FIRST = [
+  "Andi", "Siti", "Budi", "Dewi", "Rizky", "Nadia", "Fajar", "Ayu", "Agus", "Maya", "Hendra", "Intan", "Yoga", "Citra", "Reza", "Wulan",
+  "Ilham", "Fitri", "Dodi", "Rina", "Arif", "Lia", "Taufik", "Sari", "Bagus", "Novi", "Eko", "Tari", "Gilang", "Mega", "Hana", "Yusuf",
+  "Dian", "Fikri", "Laras", "Kevin", "Stefanus", "Grace", "Jessica", "Felix", "Made", "Ketut", "Putu", "Komang", "Ucok", "Rahel", "Togar",
+  "Melati", "Salsabila", "Aulia", "Zahra", "Haikal", "Bima", "Rendra", "Clara", "Vincent", "Bella", "Aditya", "Nabila", "Daffa",
+];
+const LAST = [
+  "Wijaya", "Rahmawati", "Santoso", "Lestari", "Ramadhan", "Putri", "Hidayat", "Kartika", "Setiawan", "Sari", "Gunawan", "Permata",
+  "Pratama", "Maharani", "Firmansyah", "Septiani", "Maulana", "Handayani", "Kurniawan", "Marlina", "Rahman", "Amelia", "Nugraha",
+  "Wicaksono", "Anggraeni", "Prasetyo", "Kusuma", "Saputra", "Puspita", "Safitri", "Alamsyah", "Paramitha", "Akbar", "Tanoto", "Halim",
+  "Wirawan", "Sitompul", "Siregar", "Nainggolan", "Suryadi", "Lim", "Tanjung", "Hasibuan", "Purba", "Adnyana",
+];
+const PHONE_PREFIX = ["0811", "0812", "0813", "0821", "0822", "0852", "0853", "0856", "0857", "0877", "0878", "0895", "0896", "0819", "0838"];
+const CUSTOMER_NOTES = [
+  "Less sugar", "Selalu minta es sedikit", "Kantor sebelah, pesan rutin", "Suka oat milk", "Alergi kacang", "Biasanya pesan lewat WhatsApp",
+  "Pelanggan sejak pembukaan", "Pesan untuk meeting tiap Senin", "Suka duduk di lantai 2", "Minta struk untuk reimburse",
+];
+
+interface SeedCustomer {
+  id: string; name: string; phone: string; email: string; note: string; home: StoreId; freq: number; hour: number; from: string; to: string;
+  totalSpent: number; visitCount: number; lastVisitAt?: Date; createdAt: Date;
+}
+
+function generateCustomers(txs: SeedTx[]) {
+  const used = new Set<string>();
+  const nameOf = () => {
+    for (;;) {
+      const n = `${rxPick(FIRST)} ${rxPick(LAST)}`;
+      if (!used.has(n)) return used.add(n), n;
+    }
+  };
+  // peluang datang per hari: 14 pelanggan tetap (±4x seminggu), 40 cukup sering (±1–2x seminggu),
+  // 56 sesekali (sebagian sudah lama tidak datang), 8 baru daftar dan belum belanja
+  const tiers: [number, () => number, () => [number, number]][] = [
+    [14, () => 0.45 + rx() * 0.25, () => [DAYS - 1, 0]],
+    [40, () => 0.12 + rx() * 0.15, () => { const s = rxInt(20, DAYS - 1); return [s, rxInt(0, 3) ? 0 : rxInt(0, 10)]; }],
+    [56, () => 0.06 + rx() * 0.1, () => { const s = rxInt(3, DAYS - 1); return [s, Math.max(0, s - rxInt(4, 20))]; }],
+    [8, () => 0, () => [rxInt(0, 6), 0]],
+  ];
+  const customers: SeedCustomer[] = [];
+  for (const [count, freq, window] of tiers) for (let i = 0; i < count; i++) {
+    const name = nameOf();
+    const [fromAgo, toAgo] = window();
+    customers.push({
+      id: `cust-${pad(customers.length + 1, 3)}`, name,
+      phone: `${rxPick(PHONE_PREFIX)}${pad(rxInt(0, 9999), 4)}${rx() < 0.6 ? pad(rxInt(0, 9999), 4) : pad(rxInt(0, 999), 3)}`,
+      email: rx() < 0.35 ? `${slug(name).replace("-", rxPick([".", "_", ""]))}${rx() < 0.4 ? rxInt(1, 99) : ""}@contoh.example` : "",
+      note: rx() < 0.22 ? rxPick(CUSTOMER_NOTES) : "",
+      home: STORES[rxInt(0, 2)].id, freq: freq(), hour: rxPick([8, 8, 9, 12, 13, 16, 17, 19, 20]), from: dayKeyAgo(fromAgo), to: dayKeyAgo(toAgo),
+      totalSpent: 0, visitCount: 0, createdAt: at(dayKeyAgo(fromAgo), rxInt(8, 20), rxInt(0, 59)),
+    });
+  }
+  // tiap hari: pelanggan yang datang memilih satu struk di cabangnya (kadang cabang lain),
+  // sedekat mungkin dengan jam kebiasaannya. Paling banyak sekali sehari.
+  const byDayStore = new Map<string, SeedTx[]>();
+  for (const t of txs) {
+    if (t.quoteId) continue;
+    const k = `${t.dateKey}|${t.storeId}`;
+    byDayStore.set(k, [...(byDayStore.get(k) ?? []), t]);
+  }
+  for (const { dateKey, dow } of DAY_LIST) for (const c of customers) {
+    if (c.from > dateKey || c.to < dateKey) continue;
+    const weekend = dow === 0 || dow === 6;
+    if (rx() >= c.freq * (weekend ? 0.6 : 1)) continue;
+    const storeId = rx() < 0.9 ? c.home : STORES[rxInt(0, 2)].id;
+    const pool = (byDayStore.get(`${dateKey}|${storeId}`) ?? []).filter((t) => !t.customerId);
+    if (!pool.length) continue;
+    const near = [...pool].sort((a, b) => Math.abs(Number(a.hourKey) - c.hour) - Math.abs(Number(b.hourKey) - c.hour)).slice(0, 4);
+    const t = rxPick(near);
+    t.customerId = c.id;
+    t.customerName = c.name;
     if (t.status !== "completed") continue;
     c.totalSpent += t.total; // seed tidak memakai pajak, jadi total = omzet bersih
     c.visitCount += 1;
     if (!c.lastVisitAt || t.createdAt > c.lastVisitAt) c.lastVisitAt = t.createdAt;
     if (t.createdAt < c.createdAt) c.createdAt = t.createdAt;
   }
-  for (const c of customers) {
-    const first = txs.filter((t) => (t as { customerId?: string }).customerId === c.id).map((t) => t.createdAt).sort((a, b) => +a - +b)[0];
-    c.createdAt = first ?? atDay(now, rxInt(1, 20), 10);
-  }
+  const now = new Date();
+  for (const c of customers) if (c.createdAt > now) c.createdAt = new Date(now.getTime() - rxInt(30, 300) * 60_000);
+  return customers;
+}
 
-  const invQty = (storeId: string, productId: string) => inventory.find((i) => i.store.id === storeId && i.product.id === productId)?.qty ?? 0;
-  const movements: Record<string, unknown>[] = [];
-  const move = (storeId: string, name: string, type: string, qtyChange: number, refId: string, note: string, at: Date, by: { uid: string; name: string }) => {
-    const p = P(name);
-    movements.push({ storeId, productId: p.id, productName: p.name, type, qtyChange, qtyAfter: Math.max(invQty(storeId, p.id), qtyChange), refId, note, byUid: by.uid, byName: by.name, createdAt: at });
-  };
-
-  // pesanan pembelian
-  type PoSpec = { storeId: string; sup: (typeof SUPPLIERS)[number]; items: [string, number][]; status: "draft" | "ordered" | "received" | "cancelled"; daysAgo: number; note: string };
-  const poSpecs: PoSpec[] = [
-    { storeId: "store-bdg", sup: SUPPLIERS[0], items: [["Biji Kopi Arabika Gayo 250g", 24], ["Biji Kopi Robusta Temanggung 250g", 24]], status: "received", daysAgo: 12, note: "" },
-    { storeId: "store-jks", sup: SUPPLIERS[1], items: [["Croissant Butter", 40], ["Pain au Chocolat", 30], ["Banana Bread", 30]], status: "received", daysAgo: 3, note: "Kirim sebelum jam 7 pagi" },
-    { storeId: "store-bdg", sup: SUPPLIERS[1], items: [["Croissant Butter", 30], ["Donat Gula", 40]], status: "cancelled", daysAgo: 9, note: "" },
-    { storeId: "store-sby", sup: SUPPLIERS[0], items: [["Biji Kopi Arabika Gayo 250g", 12]], status: "ordered", daysAgo: 1, note: "Bayar transfer setelah barang sampai" },
-    { storeId: "store-jks", sup: SUPPLIERS[1], items: [["Croissant Butter", 40], ["Donat Gula", 50]], status: "draft", daysAgo: 0, note: "" },
-  ];
-  const purchaseOrders = poSpecs.map((spec, n) => {
-    const store = storeOf(spec.storeId);
+function generateQuotes(txs: SeedTx[]) {
+  const now = new Date();
+  return QUOTE_PLAN.flatMap((spec, n) => {
+    const id = `quo-seed-${n + 1}`;
+    const store = STORES.find((s) => s.id === spec.storeId)!;
     const by = managerOf(spec.storeId);
-    const createdAt = atDay(now, spec.daysAgo + (spec.status === "received" ? 2 : 0), 9);
-    const id = `po-seed-${n + 1}`;
-    const items = spec.items.map(([name, qty]) => ({ productId: P(name).id, name, sku: P(name).sku, qty, cost: P(name).cost }));
-    const doc: Record<string, unknown> = {
-      number: docNo("PO", store.code, createdAt, n), storeId: store.id, storeName: store.name, supplierId: spec.sup.id, supplierName: spec.sup.name,
-      items, total: items.reduce((a, i) => a + i.qty * i.cost, 0), status: spec.status, note: spec.note,
-      createdBy: by.uid, createdByName: by.name, createdAt,
-    };
-    if (spec.status !== "draft") doc.orderedAt = createdAt;
-    if (spec.status === "cancelled") doc.cancelledAt = atDay(now, spec.daysAgo, 11);
-    if (spec.status === "received") {
-      const at = atDay(now, spec.daysAgo, 8);
-      Object.assign(doc, { receivedAt: at, receivedBy: by.uid, receivedByName: by.name });
-      for (const [name, qty] of spec.items) move(store.id, name, "restock", qty, id, `Terima ${doc.number} dari ${spec.sup.name}`, at, by);
-    }
-    return { id, doc };
-  });
-
-  // transfer antar cabang: satu sudah diterima, satu masih di jalan
-  type TrfSpec = { from: string; to: string; items: [string, number][]; status: "sent" | "received"; daysAgo: number; note: string };
-  const trfSpecs: TrfSpec[] = [
-    { from: "store-jks", to: "store-bdg", items: [["Biji Kopi Arabika Gayo 250g", 6]], status: "received", daysAgo: 6, note: "Stok Bandung habis untuk pesanan reseller" },
-    { from: "store-sby", to: "store-jks", items: [["Banana Bread", 8], ["Pain au Chocolat", 6]], status: "sent", daysAgo: 0, note: "Dibawa kurir instan" },
-  ];
-  const transfers = trfSpecs.map((spec, n) => {
-    const from = storeOf(spec.from), to = storeOf(spec.to);
-    const sender = managerOf(spec.from), receiver = managerOf(spec.to);
-    const sentAt = atDay(now, spec.daysAgo, spec.daysAgo ? 10 : 8);
-    const id = `trf-seed-${n + 1}`;
-    const number = docNo("TRF", from.code, sentAt, n);
-    const items = spec.items.map(([name, qty]) => ({ productId: P(name).id, name, sku: P(name).sku, qty }));
-    const doc: Record<string, unknown> = {
-      number, fromStoreId: from.id, fromStoreName: from.name, toStoreId: to.id, toStoreName: to.name, items,
-      itemCount: items.reduce((a, i) => a + i.qty, 0), status: spec.status, note: spec.note,
-      sentBy: sender.uid, sentByName: sender.name, sentAt,
-    };
-    for (const [name, qty] of spec.items) move(from.id, name, "transfer_out", -qty, id, `${number} ke ${to.name}`, sentAt, sender);
-    if (spec.status === "received") {
-      const at = new Date(sentAt.getTime() + 3 * 3_600_000);
-      Object.assign(doc, { receivedAt: at, receivedBy: receiver.uid, receivedByName: receiver.name });
-      for (const [name, qty] of spec.items) move(to.id, name, "transfer_in", qty, id, `${number} dari ${from.name}`, at, receiver);
-    }
-    return { id, doc };
-  });
-
-  // penawaran: beberapa status, satu sudah jadi transaksi (diambil dari transaksi seed yang nyata)
-  const ownerLike = (storeId: string) => managerOf(storeId);
-  type QSpec = { storeId: string; customerName: string; contact: string; items: [string, number, number][]; discount: number; status: Quotation["status"]; daysAgo: number; validIn: number; note: string };
-  const qSpecs: QSpec[] = [
-    { storeId: "store-jks", customerName: "PT Maju Jaya Abadi", contact: "purchasing@majujaya.example", items: [["Kopi Susu El Robusta", 40, 22000], ["Croissant Butter", 40, 22000]], discount: 0, status: "sent", daysAgo: 2, validIn: 12, note: "Untuk rapat bulanan, diantar ke lantai 8.\nPembayaran DP 50% saat konfirmasi." },
-    { storeId: "store-bdg", customerName: "Komunitas Lari Braga", contact: "", items: [["Americano", 25, 20000], ["Banana Bread", 25, 20000]], discount: 25000, status: "draft", daysAgo: 0, validIn: 14, note: "Minggu pagi setelah fun run" },
-    { storeId: "store-sby", customerName: "Kantor Notaris Wijaya", contact: "admin@notariswijaya.example", items: [["Cold Brew", 15, 26000], ["Pisang Goreng Keju", 10, 20000]], discount: 0, status: "accepted", daysAgo: 4, validIn: 6, note: "" },
-    { storeId: "store-bdg", customerName: "Event Kampus Ganesha", contact: "", items: [["Kopi Susu Aren", 120, 21000]], discount: 0, status: "rejected", daysAgo: 15, validIn: -1, note: "" },
-  ];
-  const quotations = qSpecs.map((spec, n) => {
-    const store = storeOf(spec.storeId);
-    const by = ownerLike(spec.storeId);
-    const createdAt = atDay(now, spec.daysAgo, 10);
+    const tx = txs.find((t) => t.quoteId === id);
+    if (spec.status === "converted" && !tx) return [];
+    const madeAgo = spec.status === "converted" ? Math.min(spec.daysAgo + 3, DAYS - 1) : spec.daysAgo;
+    let createdAt = at(dayKeyAgo(madeAgo), rxInt(9, 11), rxInt(0, 59));
+    if (createdAt > now) createdAt = new Date(now.getTime() - rxInt(20, 90) * 60_000);
     const items = spec.items.map(([name, qty, price]) => ({ productId: P(name).id, name, sku: P(name).sku, qty, price }));
     const subtotal = items.reduce((a, i) => a + i.qty * i.price, 0);
-    const validUntil = jakartaKeys(new Date(now.getTime() + spec.validIn * 86_400_000)).dateKey;
-    return { id: `quo-seed-${n + 1}`, doc: {
-      number: docNo("QUO", store.code, createdAt, n), storeId: store.id, storeName: store.name, customerName: spec.customerName, customerContact: spec.contact,
+    const validUntil = tx ? tx.dateKey : jakartaKeys(new Date(now.getTime() + spec.validIn * 86_400_000)).dateKey;
+    const doc: Record<string, unknown> = {
+      number: docNo("QUO", store.code, createdAt), storeId: store.id, storeName: store.name, customerName: spec.customerName, customerContact: spec.contact,
       items, subtotal, discount: spec.discount, total: subtotal - spec.discount, validUntil, note: spec.note, status: spec.status,
       createdBy: by.uid, createdByName: by.name, createdAt,
-    } as Record<string, unknown> };
+    };
+    if (tx) Object.assign(doc, { txId: tx.id, txNumber: tx.number, convertedAt: tx.createdAt });
+    return [{ id, doc }];
   });
-  // penawaran yang sudah dibayar: isi & harga = transaksi seed yang benar-benar ada
-  const target = txs.find((t) => t.status === "completed" && t.storeId === "store-jks" && t.items.length >= 3 && t.createdAt < new Date(now.getTime() - 5 * 86_400_000) && !(t as { customerId?: string }).customerId);
-  if (target) {
-    const id = "quo-seed-paid";
-    const createdAt = new Date(target.createdAt.getTime() - 2 * 86_400_000);
-    (target as SeedTx & { quoteId?: string; customerName?: string }).quoteId = id;
-    (target as SeedTx & { customerName?: string }).customerName = "Arisan Ibu-ibu Senopati";
-    const by = ownerLike(target.storeId);
-    quotations.push({ id, doc: {
-      number: docNo("QUO", storeOf(target.storeId).code, createdAt, 9), storeId: target.storeId, storeName: target.storeName,
-      customerName: "Arisan Ibu-ibu Senopati", customerContact: "",
-      items: target.items.map((i) => ({ productId: i.productId, name: i.name, sku: i.sku, qty: i.qty, price: i.price })),
-      subtotal: target.subtotal, discount: target.discount, total: target.total, validUntil: target.dateKey, note: "",
-      status: "converted", txId: target.id, txNumber: target.number, convertedAt: target.createdAt,
-      createdBy: by.uid, createdByName: by.name, createdAt,
-    } });
-  }
-
-  return { customers, purchaseOrders, transfers, quotations, movements };
 }
 
 /** Cek: total belanja tiap pelanggan = jumlah transaksinya yang tidak dibatalkan. */
 function verifyCustomers(txs: SeedTx[], customers: SeedCustomer[]) {
   const errors: string[] = [];
   for (const c of customers) {
-    const mine = txs.filter((t) => (t as { customerId?: string }).customerId === c.id && t.status === "completed");
+    const mine = txs.filter((t) => t.customerId === c.id && t.status === "completed");
     const sum = mine.reduce((a, t) => a + t.total, 0);
     if (sum !== c.totalSpent || mine.length !== c.visitCount) errors.push(`pelanggan ${c.name}: ${c.totalSpent} vs ${sum}`);
   }
@@ -642,29 +958,35 @@ async function main() {
   const live = DRY_RUN ? null : await connect();
   const txs = generateTransactions();
   const { daily, monthly } = buildSummaries(txs);
-  const inventory = generateInventory();
-  const recentMoves = generateRecentMovements(inventory, new Date());
-  const extras = generateExtras(txs, inventory, new Date());
+  const customers = generateCustomers(txs);
+  const quotations = generateQuotes(txs);
+  const { inventory, movements, purchaseOrders, transfers } = simulateStock(txs);
+  const txDocs = txs.filter((t) => t.dateKey >= TX_FROM);
   const { errors, completedRevenue } = verify(txs, daily, monthly);
-  errors.push(...verifyCustomers(txs, extras.customers));
+  errors.push(...verifyCustomers(txs, customers));
 
   const writes =
     2 + MEMBERS.length + STORES.length + CATEGORIES.length + PRODUCTS.length +
-    inventory.length * 2 + recentMoves.length + txs.length + daily.size + monthly.size +
-    extras.customers.length + SUPPLIERS.length + extras.purchaseOrders.length + extras.transfers.length +
-    extras.quotations.length + extras.movements.length;
+    inventory.length + movements.length + txDocs.length + daily.size + monthly.size +
+    customers.length + SUPPLIERS.length + purchaseOrders.length + transfers.length + quotations.length;
+  if (writes > WRITE_BUDGET) errors.push(`Perkiraan write ${writes} melebihi batas ${WRITE_BUDGET}; kecilkan --tx-days.`);
 
   console.log(`Bisnis       : El Robusta (${BIZ_ID})`);
-  console.log(`Periode      : ${DAYS} hari, sampai ${jakartaKeys().dateKey}`);
-  console.log(`Transaksi    : ${txs.length} (${txs.filter((t) => t.status === "void").length} void)`);
+  console.log(`Periode      : ${DAYS} hari ringkasan, ${TX_DAYS} hari struk, sampai ${jakartaKeys().dateKey}`);
+  console.log(`Transaksi    : ${txs.length} (${txs.filter((t) => t.status === "void").length} void), ditulis ${txDocs.length}`);
+  for (const s of STORES) {
+    const recent = txs.filter((t) => t.storeId === s.id && t.dateKey >= dayKeyAgo(7) && t.dateKey < dayKeyAgo(0) && t.status === "completed");
+    const rev = recent.reduce((a, t) => a + t.total, 0);
+    console.log(`  ${s.code} 7 hari : ${Math.round(recent.length / 7)} struk/hari, ${rupiah(Math.round(rev / 7))}/hari, rata-rata ${rupiah(Math.round(rev / Math.max(recent.length, 1)))}`);
+  }
   console.log(`Omzet bersih : ${rupiah(completedRevenue)}`);
   for (const s of STORES) {
     const rev = [...monthly.values()].filter((m) => m.scope === s.id).reduce((a, m) => a + m.revenue, 0);
     console.log(`  ${s.code}        : ${rupiah(rev)}`);
   }
   console.log(`Stok menipis : ${inventory.filter((i) => i.isLow).length} dari ${inventory.length}`);
-  console.log(`Pelanggan    : ${extras.customers.length} (${txs.filter((t) => (t as { customerId?: string }).customerId).length} transaksi bernama)`);
-  console.log(`Lainnya      : ${SUPPLIERS.length} supplier, ${extras.purchaseOrders.length} PO, ${extras.transfers.length} transfer, ${extras.quotations.length} penawaran`);
+  console.log(`Pelanggan    : ${customers.length} (${txs.filter((t) => t.customerId).length} transaksi bernama)`);
+  console.log(`Lainnya      : ${SUPPLIERS.length} supplier, ${purchaseOrders.length} PO, ${transfers.length} transfer, ${quotations.length} penawaran, ${movements.length} riwayat stok`);
   console.log(`Perkiraan write: ${writes}${RESET ? " (+ penghapusan data lama)" : ""}`);
 
   if (errors.length) {
@@ -709,7 +1031,7 @@ async function main() {
   });
   const ts = (d: Date) => Timestamp.fromDate(d);
   const now = new Date();
-  const openingStockAt = new Date(`${lastDays(DAYS)[0].dateKey}T06:00:00+07:00`);
+  const openingStockAt = new Date(`${DAY_LIST[0].dateKey}T06:00:00+07:00`);
 
   writer.set(bizRef, {
     name: "El Robusta",
@@ -740,29 +1062,22 @@ async function main() {
   for (const p of PRODUCTS) {
     writer.set(bizRef.collection("products").doc(p.id), {
       name: p.name, sku: p.sku, categoryId: p.categoryId, categoryName: p.categoryName,
-      price: p.price, cost: p.cost, unit: p.unit, active: true, updatedAt: ts(now),
+      price: p.price, cost: p.cost, unit: p.unit, active: true, updatedAt: ts(openingStockAt),
     });
   }
 
-  // stok saat ini + satu log "stok awal" per item
+  // stok sekarang = hasil simulasi; riwayatnya nyambung sampai ke angka ini
   for (const inv of inventory) {
     writer.set(bizRef.collection("inventory").doc(inventoryId(inv.store.id, inv.product.id)), {
       storeId: inv.store.id, productId: inv.product.id, productName: inv.product.name, sku: inv.product.sku,
-      qty: inv.qty, minQty: inv.product.minQty, isLow: inv.isLow, updatedAt: ts(now),
-    });
-    writer.set(bizRef.collection("stockMovements").doc(), {
-      storeId: inv.store.id, productId: inv.product.id, productName: inv.product.name,
-      type: "restock", qtyChange: inv.qty, qtyAfter: inv.qty, note: "Stok awal (data demo)",
-      byUid: MEMBERS[0].uid, byName: MEMBERS[0].name, createdAt: ts(openingStockAt),
+      qty: inv.qty, minQty: inv.minQty, isLow: inv.isLow, updatedAt: ts(now),
     });
   }
+  const tsFields = (d: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v instanceof Date ? ts(v) : v]));
+  for (const m of movements) writer.set(bizRef.collection("stockMovements").doc(), tsFields(m));
 
-  for (const m of recentMoves) {
-    const { createdAt, ...rest } = m;
-    writer.set(bizRef.collection("stockMovements").doc(), { ...rest, createdAt: ts(createdAt) });
-  }
-
-  for (const t of txs) {
+  for (const t of txDocs) {
     const { id, createdAt, voidedAt, ...rest } = t;
     const data: Record<string, unknown> = { ...rest, createdAt: ts(createdAt) };
     if (voidedAt) data.voidedAt = ts(voidedAt);
@@ -770,7 +1085,7 @@ async function main() {
     writer.set(bizRef.collection("transactions").doc(id), data);
   }
 
-  for (const c of extras.customers) {
+  for (const c of customers) {
     writer.set(bizRef.collection("customers").doc(c.id), {
       name: c.name, phone: c.phone, email: c.email, note: c.note, totalSpent: c.totalSpent, visitCount: c.visitCount,
       ...(c.lastVisitAt ? { lastVisitAt: ts(c.lastVisitAt) } : {}), createdAt: ts(c.createdAt),
@@ -781,12 +1096,9 @@ async function main() {
       name: sp.name, contact: sp.contact, phone: "", email: "", address: sp.address, note: sp.note, active: true, createdAt: ts(openingStockAt),
     });
   }
-  const tsFields = (d: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v instanceof Date ? ts(v) : v]));
-  for (const { id, doc } of extras.purchaseOrders) writer.set(bizRef.collection("purchaseOrders").doc(id), tsFields(doc));
-  for (const { id, doc } of extras.transfers) writer.set(bizRef.collection("transfers").doc(id), tsFields(doc));
-  for (const { id, doc } of extras.quotations) writer.set(bizRef.collection("quotations").doc(id), tsFields(doc));
-  for (const m of extras.movements) writer.set(bizRef.collection("stockMovements").doc(), tsFields(m));
+  for (const { id, doc } of purchaseOrders) writer.set(bizRef.collection("purchaseOrders").doc(id), tsFields(doc));
+  for (const { id, doc } of transfers) writer.set(bizRef.collection("transfers").doc(id), tsFields(doc));
+  for (const { id, doc } of quotations) writer.set(bizRef.collection("quotations").doc(id), tsFields(doc));
 
   for (const [id, s] of daily) writer.set(bizRef.collection("dailySummaries").doc(id), { ...s, updatedAt: ts(now) });
   for (const [id, s] of monthly) writer.set(bizRef.collection("monthlySummaries").doc(id), { ...s, updatedAt: ts(now) });

@@ -16,7 +16,8 @@ import {
 import { jakartaKeys } from "@/lib/pos/pos-service";
 import type { Member } from "@/lib/pos/types";
 import { useCatalog } from "@/components/kasir/use-catalog";
-import { downloadText, summaryCsv } from "@/lib/pos/report";
+import { summarySheets } from "@/lib/pos/report";
+import { downloadXlsx } from "@/lib/pos/xlsx";
 import { BranchTable, LowStockCard, PaymentCard, RecentTxCard, TopProductsCard } from "./cards";
 import { type Clock, OverviewCard, type ScopeStat } from "./overview-card";
 import { Shell } from "./shell";
@@ -83,8 +84,8 @@ function finding(stats: ScopeStat[], period: Period, clock: Clock) {
   return `${base}${change}.${tail}`;
 }
 
-function downloadCsv(docs: SummaryDoc[], stores: StoreRow[], keys: string[], period: Period, today: string) {
-  downloadText(`el-robusta-${period}-${today}.csv`, summaryCsv(docs, stores, keys));
+function downloadReport(docs: SummaryDoc[], stores: StoreRow[], keys: string[], period: Period, today: string) {
+  downloadXlsx(`el-robusta-${period}-${today}.xlsx`, summarySheets(docs, stores, keys));
 }
 
 export function OwnerDashboard({ member, uid }: { member: Member; uid: string }) {
@@ -160,7 +161,7 @@ export function OwnerDashboard({ member, uid }: { member: Member; uid: string })
             <button
               type="button"
               disabled={!docs || !today}
-              onClick={() => docs && today && downloadCsv(docs, stores, keys.current, period, today)}
+              onClick={() => docs && today && downloadReport(docs, stores, keys.current, period, today)}
               className="flex h-9 items-center gap-2 rounded-md bg-ink px-3 font-medium text-white transition-opacity hover:opacity-90 active:opacity-80 disabled:opacity-50"
             >
               <Download size={16} strokeWidth={1.5} aria-hidden />
