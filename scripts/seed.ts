@@ -41,7 +41,7 @@ const numOpt = (name: string, def: number) => {
 const DAYS = numOpt("days", 60);
 // Ringkasan (dashboard, laporan) mencakup DAYS hari; dokumen struk hanya TX_DAYS hari terakhir dan
 // riwayat stok MOVE_DAYS hari, supaya satu kali seed tetap di bawah WRITE_BUDGET (kuota Spark 20rb/hari,
-// dipakai 2 seed terjadwal + 1 manual + pemakaian aplikasi).
+// dipakai 3 seed terjadwal + 1 manual + pemakaian aplikasi).
 const TX_DAYS = numOpt("tx-days", 21);
 const MOVE_DAYS = 14;
 const SALE_MOVE_DAYS = 2;

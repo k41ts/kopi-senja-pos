@@ -1,13 +1,15 @@
 name: Seed ulang data demo
 
-# Dua kali sehari di jam buka (10.00 dan 15.00 WIB = 03.00 dan 08.00 UTC): isi ulang transaksi
-# sampai jam sekarang dan kembalikan data contoh ke awal. Jangan dijadwalkan sebelum
+# Tiga kali sehari di jam buka (08.17, 12.17, 17.17 WIB = 01.17, 05.17, 10.17 UTC): isi ulang
+# transaksi sampai jam sekarang dan kembalikan data contoh ke awal. Menitnya sengaja bukan :00,
+# karena jadwal GitHub di awal jam sering telat atau dilewati. Jangan dijadwalkan sebelum
 # jam 07.00 WIB: seed hanya menulis penjualan hari ini sampai jam berjalan, jadi dashboard
-# "Hari ini" akan Rp0. Satu kali jalan ≈ 4,7rb write + 4,7rb delete (skrip menolak di atas 6,5rb); batas Spark 20rb/hari,
-# jadi jangan lebih dari 3 kali sehari. Bisa juga dijalankan manual dari tab Actions.
+# "Hari ini" akan Rp0. Satu kali jalan ≈ 4,7rb write + 4,7rb delete (skrip menolak di atas 6,5rb);
+# batas Spark 20rb/hari, jadi jangan tambah jadwal lagi dan jalankan manual paling banyak sekali sehari.
 on:
   schedule:
-    - cron: "0 3,8 * * *"
+    - cron: "17 1,5,10 * * *"
+    - cron: "7 8 22 12 *" # sementara: uji jadwal 22 Des 15.07 WIB
   workflow_dispatch:
 
 concurrency:

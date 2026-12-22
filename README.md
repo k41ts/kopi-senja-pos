@@ -88,14 +88,14 @@ Undangan disimpan di `invites/{email}`. Saat orang dengan email itu membuat akun
 
 ## Data demo dan waktu
 
-Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus, termasuk pelanggan, supplier, PO, transfer, dan penawaran buatan sendiri; hanya **Pengaturan usaha** yang dibawa melewati reset) pukul 10.00 dan 15.00 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
+Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus, termasuk pelanggan, supplier, PO, transfer, dan penawaran buatan sendiri; hanya **Pengaturan usaha** yang dibawa melewati reset) pukul 08.17, 12.17, dan 17.17 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
 - variable `OWNER_EMAIL` dan `OWNER_NAME`: akun Google owner,
 - variable `EXTRA_OWNER_EMAILS` (opsional): owner tambahan, dipisah koma, format `email` atau `email:Nama`,
 - variable `FIREBASE_PROJECT_ID`: ID project Firebase.
 
-Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 4.700 write (dibatasi maksimal 6.500 oleh skrip), jadi dua jadwal plus satu jalan manual masih di bawah batas gratis 20 ribu per hari.
+Sebelum seed pertama tiap hari, kartu "Hari ini" di dashboard masih kosong. GitHub menonaktifkan jadwal workflow kalau repo tidak ada aktivitas selama 60 hari; aktifkan lagi dari tab Actions kalau itu terjadi. Satu kali seed ≈ 4.700 write (dibatasi maksimal 6.500 oleh skrip), jadi tiga jadwal plus satu jalan manual masih di bawah batas gratis 20 ribu per hari.
 
 Data demo dibuat supaya terasa seperti kedai sungguhan: tiap cabang punya karakter sendiri (Braga ramai wisatawan di akhir pekan, Senopati ramai jam kantor, Surabaya ramai malam dan minuman dingin), menu berubah sesuai jam, ada efek gajian dan hari hujan, dua shift kasir per cabang, 118 pelanggan dengan pola kunjungan berbeda, dan stok yang disimulasikan hari demi hari sehingga restock, PO supplier, transfer, dan stock opname muncul karena stok memang menipis. Ringkasan (dashboard, laporan) mencakup 60 hari; dokumen struk hanya 21 hari terakhir dan riwayat stok 14 hari, supaya kuota cukup.
 
