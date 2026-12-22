@@ -66,7 +66,7 @@ export const logout = () => signOut(auth);
 export const NO_ACCESS_TEXT: Record<NoAccessReason, { title: string; body: string }> = {
   "not-invited": {
     title: "Akun belum terdaftar",
-    body: "Email ini belum diundang ke El Robusta. Minta owner mengundang email kamu dari halaman Karyawan, lalu masuk lagi.",
+    body: "Email ini belum diundang ke Kopi POS. Minta owner mengundang email kamu dari halaman Karyawan, lalu masuk lagi.",
   },
   deactivated: {
     title: "Akun dinonaktifkan",

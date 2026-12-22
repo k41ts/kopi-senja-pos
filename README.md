@@ -1,6 +1,6 @@
-# El Robusta POS
+# Kopi POS
 
-Contoh sistem POS multi-cabang untuk kedai kopi fiktif "El Robusta" (Bandung, Jakarta Selatan, Surabaya). Dibuat dengan Next.js, Firebase Auth, dan Firestore, dan bisa jalan di free tier Vercel + Firebase.
+Contoh sistem POS multi-cabang untuk kedai kopi fiktif "Kopi POS" (Bandung, Jakarta Selatan, Surabaya). Dibuat dengan Next.js, Firebase Auth, dan Firestore, dan bisa jalan di free tier Vercel + Firebase.
 
 Yang sudah ada:
 
@@ -64,12 +64,12 @@ npm run dev
 Uji rules (opsional, setelah seed; data hasil uji ikut tertulis, jadi seed ulang sesudahnya):
 
 ```powershell
-$env:OWNER_EMAIL = "owner@elrobusta.test"; $env:DEMO_PASSWORD = "password-demo-pilihanmu"; $env:FIREBASE_PROJECT_ID = "demo-pos"; $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npx tsx scripts/test-rules.ts
+$env:OWNER_EMAIL = "owner@kopipos.test"; $env:DEMO_PASSWORD = "password-demo-pilihanmu"; $env:FIREBASE_PROJECT_ID = "demo-pos"; $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"; npx tsx scripts/test-rules.ts
 ```
 
 Skrip ini hanya untuk emulator: ia memberi password ke akun owner supaya bisa login dari skrip.
 
-Buka http://localhost:3000, lalu **Masuk dengan Google** (emulator Auth memunculkan akun Google palsu; isi dengan email `OWNER_EMAIL`), atau masuk sebagai `kasir.bdg@elrobusta.test` dengan `DEMO_PASSWORD`. Emulator tidak menyimpan data saat dimatikan, jadi jalankan seed lagi setiap emulator dinyalakan ulang.
+Buka http://localhost:3000, lalu **Masuk dengan Google** (emulator Auth memunculkan akun Google palsu; isi dengan email `OWNER_EMAIL`), atau masuk sebagai `kasir.bdg@kopipos.test` dengan `DEMO_PASSWORD`. Emulator tidak menyimpan data saat dimatikan, jadi jalankan seed lagi setiap emulator dinyalakan ulang.
 
 ## Deploy (Firebase + Vercel, gratis)
 

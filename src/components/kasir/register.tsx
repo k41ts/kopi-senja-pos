@@ -312,7 +312,7 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
     <div className="flex h-dvh flex-col">
       <header className="flex h-14 flex-none items-center gap-3 border-b border-border bg-ground px-4">
         <Mark size={26} />
-        <span className="hidden font-medium sm:inline">El Robusta</span>
+        <span className="hidden font-medium sm:inline">Kopi POS</span>
         <span aria-hidden className="hidden text-control sm:inline">
           /
         </span>

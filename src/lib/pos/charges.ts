@@ -3,7 +3,7 @@
 import type { Settings } from "./types";
 
 export const DEFAULT_SETTINGS: Settings = {
-  businessName: "El Robusta",
+  businessName: "Kopi POS",
   phone: "",
   npwp: "",
   taxEnabled: false,

@@ -28,7 +28,7 @@ const STATUS: Record<Quotation["status"], { label: string; tone: "neutral" | "in
   converted: { label: "Jadi transaksi", tone: "positive" },
 };
 const OPEN = new Set<Quotation["status"]>(["draft", "sent", "accepted"]);
-const short = (n: string) => n.replace("El Robusta - ", "");
+const short = (n: string) => n.replace("Kopi POS - ", "");
 
 export function QuotesView({ member, uid }: { member: Member; uid: string }) {
   const storesState = useStores();
@@ -172,7 +172,7 @@ function QuotePanel({ quote, stores, member, uid, onClose, onSaved }: { quote: Q
     }, "Penawaran tersimpan.");
   }
 
-  const biz = settings.status === "ready" ? settings.data.businessName : "El Robusta";
+  const biz = settings.status === "ready" ? settings.data.businessName : "Kopi POS";
   const phone = (quote?.customerContact ?? "").replace(/\D/g, "");
   const waText = quote ? `Halo ${quote.customerName}, berikut penawaran harga dari ${biz} (${quote.number}):\n${quote.items.map((i) => `- ${i.qty} ${i.name} @ ${rupiah(i.price)}`).join("\n")}\n${quote.discount ? `Diskon ${rupiah(quote.discount)}\n` : ""}Total ${rupiah(quote.total)}, berlaku sampai ${longDate(quote.validUntil)}.` : "";
 

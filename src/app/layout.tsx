@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "El Robusta · POS",
-  description: "Dashboard owner multi-cabang El Robusta",
+  title: "Kopi POS",
+  description: "Dashboard owner multi-cabang Kopi POS",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -45,7 +45,7 @@ export function BackupPanel() {
         n += snap.size;
         out[name] = snap.docs.map((d) => ({ id: d.id, ...(plain(d.data()) as object) }));
       }
-      downloadText(`el-robusta-data-utama-${jakartaKeys().dateKey}.json`, JSON.stringify(out, null, 2), "application/json");
+      downloadText(`kopi-pos-data-utama-${jakartaKeys().dateKey}.json`, JSON.stringify(out, null, 2), "application/json");
       setMsg({ ok: true, text: `${num(n)} data utama diunduh.` });
     } catch {
       setMsg({ ok: false, text: "Gagal mengunduh. Periksa koneksi lalu coba lagi." });
@@ -68,7 +68,7 @@ export function BackupPanel() {
         t.storeName, t.cashierName, t.customerName ?? "", t.itemCount, t.subtotal, t.discount, netOf(t), t.service ?? 0, t.tax ?? 0, t.total, t.totalCost,
         PAYMENT_LABEL[t.paymentMethod] ?? t.paymentMethod, t.status === "void" ? "Dibatalkan" : "Selesai",
       ]);
-      downloadXlsx(`el-robusta-transaksi-${month}.xlsx`, [{ name: `Transaksi ${month}`, header, rows: lines, money: [7, 8, 9, 10, 11, 12, 13] }]);
+      downloadXlsx(`kopi-pos-transaksi-${month}.xlsx`, [{ name: `Transaksi ${month}`, header, rows: lines, money: [7, 8, 9, 10, 11, 12, 13] }]);
       setMsg({ ok: true, text: `${num(rows.length)} transaksi ${monthLabel(month)} diunduh.` });
     } catch {
       setMsg({ ok: false, text: "Gagal mengunduh. Periksa koneksi lalu coba lagi." });

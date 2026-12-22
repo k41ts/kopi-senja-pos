@@ -91,10 +91,10 @@ function LoginForm() {
       <div className="w-full max-w-[380px]">
         <div className="mb-8 flex items-center gap-3">
           <Mark size={32} />
-          <span className="text-base font-medium">El Robusta</span>
+          <span className="text-base font-medium">Kopi POS</span>
         </div>
 
-        <h1 className="text-2xl font-medium tracking-[-0.01em]">{signUp ? "Buat akun dari undangan" : "Masuk ke El Robusta POS"}</h1>
+        <h1 className="text-2xl font-medium tracking-[-0.01em]">{signUp ? "Buat akun dari undangan" : "Masuk ke Kopi POS"}</h1>
         <p className="mt-1 text-muted">
           {signUp
             ? "Pakai email yang diundang owner, dengan password baru atau akun Google. Role dan cabangmu sudah diatur di undangan."

@@ -275,7 +275,7 @@ export function ReportView({ member }: { member: Member; uid: string }) {
     if (data.status !== "ready" || !month || !today) return;
     const keys = monthKeys(month, month === today.slice(0, 7) ? today : undefined);
     const rows = scope === "ALL" ? stores : stores.filter((s) => s.id === scope);
-    downloadXlsx(`el-robusta-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.xlsx`, summarySheets(data.data.daily, rows, keys));
+    downloadXlsx(`kopi-pos-laporan-${month}${scope === "ALL" ? "" : `-${rows[0]?.code ?? scope}`}.xlsx`, summarySheets(data.data.daily, rows, keys));
   }
 
   const selectCls = "h-9 rounded-md border border-control bg-surface px-2 font-medium outline-none focus:border-ink";

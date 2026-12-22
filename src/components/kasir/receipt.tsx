@@ -67,7 +67,7 @@ export function Receipt({ data, onNew, mode = "sale" }: { data: ReceiptData; onN
 
         <div id="receipt" className="num mt-5 rounded-lg border border-border bg-surface px-5 py-6 text-[13px] leading-5">
           <div className="text-center">
-            <p className="text-base font-bold">{biz?.businessName || "El Robusta"}</p>
+            <p className="text-base font-bold">{biz?.businessName || "Kopi POS"}</p>
             <p>{data.store.address}</p>
             <p>{data.store.city}</p>
             {biz?.phone && <p>Telp {biz.phone}</p>}

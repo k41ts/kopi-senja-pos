@@ -156,7 +156,7 @@ export function TxDetail({
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5">
           <dt className="text-muted">Cabang</dt>
-          <dd>{tx.storeName.replace("El Robusta - ", "")}</dd>
+          <dd>{tx.storeName.replace("Kopi POS - ", "")}</dd>
           <dt className="text-muted">Kasir</dt>
           <dd>{tx.cashierName}</dd>
           <dt className="text-muted">Bayar</dt>

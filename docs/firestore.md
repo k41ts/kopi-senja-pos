@@ -1,4 +1,4 @@
-# Skema Firestore El Robusta POS
+# Skema Firestore Kopi POS
 
 ## Struktur
 
@@ -135,17 +135,17 @@ Dengan batas sekitar 20rb write per hari, itu kira-kira 1.800 checkout per hari.
 
 ## Seed data demo (`scripts/seed.ts`)
 
-Isinya bisnis fiktif **El Robusta**: 3 cabang (Bandung, Jakarta Selatan, Surabaya), 6 kategori, 39 produk, 5 akun, stok per cabang (sekitar 12% dibuat menipis), dan transaksi 60 hari terakhir. Pola transaksinya dibuat realistis: ramai pagi, siang, dan sore; weekend lebih ramai; Jakarta paling ramai; tren naik pelan; mayoritas bayar QRIS; sekitar 1% di-void.
+Isinya bisnis fiktif **Kopi POS**: 3 cabang (Bandung, Jakarta Selatan, Surabaya), 6 kategori, 39 produk, 5 akun, stok per cabang (sekitar 12% dibuat menipis), dan transaksi 60 hari terakhir. Pola transaksinya dibuat realistis: ramai pagi, siang, dan sore; weekend lebih ramai; Jakarta paling ramai; tren naik pelan; mayoritas bayar QRIS; sekitar 1% di-void.
 
 Datanya deterministik, jadi hasilnya selalu sama tiap dijalankan. Ringkasan dihitung dengan logika yang sama persis dengan `checkout()` + `voidTransaction()`, dan script mengecek konsistensinya sebelum menulis apa pun.
 
 | Akun | Role | Akses |
 |---|---|---|
 | `OWNER_EMAIL` (login Google) | owner | semua cabang |
-| `manager.bdg@elrobusta.test` | manager | Bandung |
-| `kasir.bdg@elrobusta.test` | cashier | Bandung |
-| `kasir.jks@elrobusta.test` | cashier | Jakarta Selatan |
-| `kasir.sby@elrobusta.test` | cashier | Surabaya |
+| `manager.bdg@kopipos.test` | manager | Bandung |
+| `kasir.bdg@kopipos.test` | cashier | Bandung |
+| `kasir.jks@kopipos.test` | cashier | Jakarta Selatan |
+| `kasir.sby@kopipos.test` | cashier | Surabaya |
 
 Owner adalah akun Google asli dari env `OWNER_EMAIL` (nama dari `OWNER_NAME`). Akun manager/kasir contoh cuma bisa login kalau `DEMO_PASSWORD` diisi; kalau kosong, akunnya dinonaktifkan.
 

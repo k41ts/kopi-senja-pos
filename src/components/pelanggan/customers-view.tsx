@@ -219,7 +219,7 @@ function CustomerPanel({ customer, member, onClose, onCreated }: { customer: Cus
                       <span className={`font-medium ${t.status === "void" ? "text-muted line-through" : ""}`}>{rupiah(netOf(t))}</span>
                     </div>
                     <p className="truncate text-xs text-muted">
-                      {shortDate(t.dateKey)} · {t.storeName.replace("El Robusta - ", "")} · {t.items.map((i) => `${i.qty} ${i.name}`).join(", ")}
+                      {shortDate(t.dateKey)} · {t.storeName.replace("Kopi POS - ", "")} · {t.items.map((i) => `${i.qty} ${i.name}`).join(", ")}
                     </p>
                   </li>
                 ))}

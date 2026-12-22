@@ -81,7 +81,7 @@ export function PurchasesView({ member, uid }: { member: Member; uid: string }) 
                     <StatusPill tone={STATUS[po.status].tone}>{STATUS[po.status].label}</StatusPill>
                   </span>
                   <span className="num block truncate text-muted">
-                    {po.number} · {po.storeName.replace("El Robusta - ", "")}
+                    {po.number} · {po.storeName.replace("Kopi POS - ", "")}
                   </span>
                 </span>
                 <span className="truncate text-muted">{po.items.map((i) => i.name).join(", ")}</span>
@@ -188,7 +188,7 @@ function PurchasePanel({
   }
 
   const waText = po && supplier?.phone
-    ? `Halo ${supplier.contact || supplier.name}, kami dari ${settings.status === "ready" ? settings.data.businessName : "El Robusta"} cabang ${po.storeName.replace("El Robusta - ", "")} mau pesan:\n${po.items.map((i) => `- ${i.qty} ${i.name}`).join("\n")}\n\nNo. pesanan ${po.number}. Terima kasih.`
+    ? `Halo ${supplier.contact || supplier.name}, kami dari ${settings.status === "ready" ? settings.data.businessName : "Kopi POS"} cabang ${po.storeName.replace("Kopi POS - ", "")} mau pesan:\n${po.items.map((i) => `- ${i.qty} ${i.name}`).join("\n")}\n\nNo. pesanan ${po.number}. Terima kasih.`
     : null;
 
   return (
@@ -241,7 +241,7 @@ function PurchasePanel({
                 <dt className="text-muted">Supplier</dt>
                 <dd>{po.supplierName}{supplier?.phone && <span className="num text-muted"> · {supplier.phone}</span>}</dd>
                 <dt className="text-muted">Cabang</dt>
-                <dd>{po.storeName.replace("El Robusta - ", "")}</dd>
+                <dd>{po.storeName.replace("Kopi POS - ", "")}</dd>
                 <dt className="text-muted">Dibuat</dt>
                 <dd>{po.createdByName}{po.createdAt && `, ${shortDate(jakartaKeys(po.createdAt.toDate()).dateKey)}`}</dd>
                 {po.receivedAt && (<><dt className="text-muted">Diterima</dt><dd>{po.receivedByName}, {shortDate(jakartaKeys(po.receivedAt.toDate()).dateKey)}</dd></>)}
@@ -261,7 +261,7 @@ function PurchasePanel({
                   )}
                   {member.role !== "owner" && costChanges.length > 0 && <p className="text-xs text-muted">Harga beli berbeda dari HPP produk. Owner bisa memperbarui HPP di Produk & harga.</p>}
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className={primaryBtn} disabled={!!busy} onClick={() => run("receive", () => receivePurchase(db, BIZ_ID, po.id, by, updateCost), `Barang diterima. Stok ${po.storeName.replace("El Robusta - ", "")} sudah bertambah.`)}>
+                    <button type="button" className={primaryBtn} disabled={!!busy} onClick={() => run("receive", () => receivePurchase(db, BIZ_ID, po.id, by, updateCost), `Barang diterima. Stok ${po.storeName.replace("Kopi POS - ", "")} sudah bertambah.`)}>
                       {busy === "receive" ? "Memproses…" : "Tandai barang diterima"}
                     </button>
                     {waText && supplier && (

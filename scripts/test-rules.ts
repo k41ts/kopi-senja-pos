@@ -3,7 +3,7 @@
  * Memakai service yang sama dengan aplikasi, login sebagai owner, manager, dan kasir.
  *
  *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
- *   FIREBASE_PROJECT_ID=demo-pos OWNER_EMAIL=owner@elrobusta.test DEMO_PASSWORD=... \
+ *   FIREBASE_PROJECT_ID=demo-pos OWNER_EMAIL=owner@kopipos.test DEMO_PASSWORD=... \
  *   npx tsx scripts/test-rules.ts
  *
  * Jalankan setelah `seed.ts --reset` ke emulator. Data hasil uji ikut tertulis; seed ulang untuk bersih.
@@ -25,10 +25,10 @@ if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_
 }
 const PROJECT = process.env.FIREBASE_PROJECT_ID ?? "demo-pos";
 const PASSWORD = process.env.DEMO_PASSWORD ?? "";
-const OWNER_EMAIL = process.env.OWNER_EMAIL ?? "owner@elrobusta.test";
+const OWNER_EMAIL = process.env.OWNER_EMAIL ?? "owner@kopipos.test";
 const BIZ = "demo-kopi-senja";
-const BDG = { id: "store-bdg", name: "El Robusta - Bandung", code: "BDG" };
-const JKS = { id: "store-jks", name: "El Robusta - Jakarta Selatan", code: "JKS" };
+const BDG = { id: "store-bdg", name: "Kopi POS - Bandung", code: "BDG" };
+const JKS = { id: "store-jks", name: "Kopi POS - Jakarta Selatan", code: "JKS" };
 
 let pass = 0;
 let fail = 0;
@@ -84,9 +84,9 @@ async function main() {
   await adminAuth().updateUser(ownerUser.uid, { password: PASSWORD });
 
   const owner = await login(OWNER_EMAIL, "Owner");
-  const mgr = await login("manager.bdg@elrobusta.test", "Sinta Wulandari");
-  const kasir = await login("kasir.bdg@elrobusta.test", "Dimas Saputra");
-  const kasirJks = await login("kasir.jks@elrobusta.test", "Putri Anggraini");
+  const mgr = await login("manager.bdg@kopipos.test", "Sinta Wulandari");
+  const kasir = await login("kasir.bdg@kopipos.test", "Dimas Saputra");
+  const kasirJks = await login("kasir.jks@kopipos.test", "Putri Anggraini");
   const { dateKey } = jakartaKeys();
 
   console.log("Pengaturan");

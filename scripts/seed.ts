@@ -1,5 +1,5 @@
 /**
- * Seed data contoh "El Robusta" untuk Multi-store POS.
+ * Seed data contoh "Kopi POS" untuk Multi-store POS.
  *
  *   npx tsx seed.ts --dry-run          # cuma generate + cek, tanpa nulis apa pun
  *   npx tsx seed.ts                    # tulis ke Firestore
@@ -49,6 +49,7 @@ const WRITE_BUDGET = 6500;
 const RESET = hasFlag("reset");
 const DRY_RUN = hasFlag("dry-run");
 const BIZ_ID = "demo-kopi-senja";
+const OLD_NAMES = new Set(["El Robusta", "Kopi Senja"]);
 
 // ---------- random yang bisa diulang (hasil sama tiap dijalankan) ----------
 
@@ -76,9 +77,9 @@ const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 // ---------- data master ----------
 
 const STORES = [
-  { id: "store-bdg", code: "BDG", name: "El Robusta - Bandung", city: "Bandung", address: "Jl. Braga No. 21" },
-  { id: "store-jks", code: "JKS", name: "El Robusta - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88" },
-  { id: "store-sby", code: "SBY", name: "El Robusta - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45" },
+  { id: "store-bdg", code: "BDG", name: "Kopi POS - Bandung", city: "Bandung", address: "Jl. Braga No. 21" },
+  { id: "store-jks", code: "JKS", name: "Kopi POS - Jakarta Selatan", city: "Jakarta Selatan", address: "Jl. Senopati No. 88" },
+  { id: "store-sby", code: "SBY", name: "Kopi POS - Surabaya", city: "Surabaya", address: "Jl. Tunjungan No. 45" },
 ] as const;
 type StoreId = (typeof STORES)[number]["id"];
 
@@ -95,7 +96,7 @@ const CATEGORIES = [
 const PRODUCT_LIST: [string, string, number, number][] = [
   ["cat-kopi", "Espresso", 18000, 3],
   ["cat-kopi", "Americano", 22000, 6],
-  ["cat-kopi", "Kopi Susu El Robusta", 25000, 12],
+  ["cat-kopi", "Kopi Susu Klasik", 25000, 12],
   ["cat-kopi", "Kopi Susu Aren", 27000, 9],
   ["cat-kopi", "Cafe Latte", 30000, 7],
   ["cat-kopi", "Cappuccino", 30000, 6],
@@ -131,7 +132,7 @@ const PRODUCT_LIST: [string, string, number, number][] = [
   ["cat-retail", "Biji Kopi Arabika Gayo 250g", 95000, 0.6],
   ["cat-retail", "Biji Kopi Robusta Temanggung 250g", 75000, 0.5],
   ["cat-retail", "Drip Bag isi 10", 65000, 0.6],
-  ["cat-retail", "Tumbler El Robusta", 120000, 0.3],
+  ["cat-retail", "Tumbler Kopi POS", 120000, 0.3],
 ];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -161,16 +162,16 @@ const FRIED = new Set(["Kentang Goreng", "Pisang Goreng Keju", "Cireng Rujak"]);
 
 // owner diganti akun asli (OWNER_EMAIL) di main() sebelum data dibuat
 const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds: string[] }[] = [
-  { uid: "demo-owner", name: "Raka Pratama", email: "owner@elrobusta.test", role: "owner", storeIds: [] },
-  { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@elrobusta.test", role: "manager", storeIds: ["store-bdg"] },
-  { uid: "demo-manager-jks", name: "Rudi Hartanto", email: "manager.jks@elrobusta.test", role: "manager", storeIds: ["store-jks"] },
-  { uid: "demo-manager-sby", name: "Arief Setiadi", email: "manager.sby@elrobusta.test", role: "manager", storeIds: ["store-sby"] },
-  { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@elrobusta.test", role: "cashier", storeIds: ["store-bdg"] },
-  { uid: "demo-kasir-bdg-2", name: "Nur Aisyah", email: "kasir2.bdg@elrobusta.test", role: "cashier", storeIds: ["store-bdg"] },
-  { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@elrobusta.test", role: "cashier", storeIds: ["store-jks"] },
-  { uid: "demo-kasir-jks-2", name: "Michael Hartono", email: "kasir2.jks@elrobusta.test", role: "cashier", storeIds: ["store-jks"] },
-  { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
-  { uid: "demo-kasir-sby-2", name: "Dewi Kumalasari", email: "kasir2.sby@elrobusta.test", role: "cashier", storeIds: ["store-sby"] },
+  { uid: "demo-owner", name: "Raka Pratama", email: "owner@kopipos.test", role: "owner", storeIds: [] },
+  { uid: "demo-manager-bdg", name: "Sinta Wulandari", email: "manager.bdg@kopipos.test", role: "manager", storeIds: ["store-bdg"] },
+  { uid: "demo-manager-jks", name: "Rudi Hartanto", email: "manager.jks@kopipos.test", role: "manager", storeIds: ["store-jks"] },
+  { uid: "demo-manager-sby", name: "Arief Setiadi", email: "manager.sby@kopipos.test", role: "manager", storeIds: ["store-sby"] },
+  { uid: "demo-kasir-bdg", name: "Dimas Saputra", email: "kasir.bdg@kopipos.test", role: "cashier", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-bdg-2", name: "Nur Aisyah", email: "kasir2.bdg@kopipos.test", role: "cashier", storeIds: ["store-bdg"] },
+  { uid: "demo-kasir-jks", name: "Putri Anggraini", email: "kasir.jks@kopipos.test", role: "cashier", storeIds: ["store-jks"] },
+  { uid: "demo-kasir-jks-2", name: "Michael Hartono", email: "kasir2.jks@kopipos.test", role: "cashier", storeIds: ["store-jks"] },
+  { uid: "demo-kasir-sby", name: "Bayu Nugroho", email: "kasir.sby@kopipos.test", role: "cashier", storeIds: ["store-sby"] },
+  { uid: "demo-kasir-sby-2", name: "Dewi Kumalasari", email: "kasir2.sby@kopipos.test", role: "cashier", storeIds: ["store-sby"] },
 ];
 // owner tambahan dari EXTRA_OWNER_EMAILS, diisi di connect(); tidak dipakai di data transaksi
 const EXTRA_OWNERS: { uid: string; name: string; email: string }[] = [];
@@ -205,7 +206,7 @@ const PROFILES: Record<StoreId, Profile> = {
     hours: [2, 4, 5, 5, 5, 7, 7, 6, 7, 8, 8, 8, 9, 8, 5],
     weekendHours: [2, 3, 5, 6, 7, 8, 8, 8, 9, 9, 9, 9, 10, 9, 6],
     taste: { "Kopi Susu Aren": 1.3, "Pisang Goreng Keju": 1.4, "Cireng Rujak": 1.7, "V60 Manual Brew": 1.4, "Teh Tarik": 1.2,
-      "Biji Kopi Arabika Gayo 250g": 1.8, "Biji Kopi Robusta Temanggung 250g": 1.7, "Drip Bag isi 10": 1.8, "Tumbler El Robusta": 1.5 },
+      "Biji Kopi Arabika Gayo 250g": 1.8, "Biji Kopi Robusta Temanggung 250g": 1.7, "Drip Bag isi 10": 1.8, "Tumbler Kopi POS": 1.5 },
     pay: [["qris", 55], ["cash", 28], ["debit", 12], ["transfer", 5]],
   },
   // Senopati: perkantoran, puncak pagi & makan siang, akhir pekan lebih sepi
@@ -263,14 +264,14 @@ type QPlan = {
 };
 // daysAgo = hari dibuat; untuk "converted", hari dibayar (dibuat 3 hari sebelumnya)
 const QUOTE_PLAN: QPlan[] = [
-  { storeId: "store-jks", customerName: "PT Maju Jaya Abadi", contact: "purchasing@majujaya.example", items: [["Kopi Susu El Robusta", 40, 22000], ["Croissant Butter", 40, 22000]], discount: 0, status: "sent", daysAgo: 2, validIn: 12, note: "Untuk rapat bulanan, diantar ke lantai 8.\nPembayaran DP 50% saat konfirmasi." },
+  { storeId: "store-jks", customerName: "PT Maju Jaya Abadi", contact: "purchasing@majujaya.example", items: [["Kopi Susu Klasik", 40, 22000], ["Croissant Butter", 40, 22000]], discount: 0, status: "sent", daysAgo: 2, validIn: 12, note: "Untuk rapat bulanan, diantar ke lantai 8.\nPembayaran DP 50% saat konfirmasi." },
   { storeId: "store-bdg", customerName: "Komunitas Lari Braga", contact: "", items: [["Americano", 25, 20000], ["Banana Bread", 25, 20000]], discount: 25000, status: "draft", daysAgo: 0, validIn: 14, note: "Minggu pagi setelah fun run" },
   { storeId: "store-sby", customerName: "Kantor Notaris Wijaya", contact: "admin@notariswijaya.example", items: [["Cold Brew", 15, 26000], ["Pisang Goreng Keju", 10, 20000]], discount: 0, status: "accepted", daysAgo: 4, validIn: 6, note: "" },
   { storeId: "store-bdg", customerName: "Event Kampus Ganesha", contact: "", items: [["Kopi Susu Aren", 120, 21000]], discount: 0, status: "rejected", daysAgo: 15, validIn: -1, note: "Anggaran panitia tidak cukup" },
   { storeId: "store-jks", customerName: "Arisan Ibu-ibu Senopati", contact: "", items: [["Caramel Macchiato", 12, 31000], ["Red Velvet Latte", 8, 27000], ["Pain au Chocolat", 20, 25000]], discount: 0, status: "converted", daysAgo: 9, validIn: 0, note: "", payHour: 15 },
   { storeId: "store-jks", customerName: "Bank Mandala Cabang Senopati", contact: "ga.senopati@bankmandala.example", items: [["Americano", 30, 19000], ["Cafe Latte", 30, 26000], ["Banana Bread", 30, 19000]], discount: 50000, status: "converted", daysAgo: 16, validIn: 0, note: "Training karyawan, antar jam 08.30", payHour: 8 },
   { storeId: "store-bdg", customerName: "Hotel Braga Heritage", contact: "fnb@bragaheritage.example", items: [["Biji Kopi Arabika Gayo 250g", 10, 85000], ["Drip Bag isi 10", 20, 58000]], discount: 0, status: "converted", daysAgo: 5, validIn: 0, note: "Souvenir tamu akhir tahun", payHour: 14 },
-  { storeId: "store-sby", customerName: "Wedding Andre & Melati", contact: "", items: [["Kopi Susu El Robusta", 150, 20000], ["Lychee Tea", 100, 22000]], discount: 200000, status: "sent", daysAgo: 6, validIn: 20, note: "Booth kopi di resepsi, 3 Januari.\nTermasuk 2 barista dan alat." },
+  { storeId: "store-sby", customerName: "Wedding Andre & Melati", contact: "", items: [["Kopi Susu Klasik", 150, 20000], ["Lychee Tea", 100, 22000]], discount: 200000, status: "sent", daysAgo: 6, validIn: 20, note: "Booth kopi di resepsi, 3 Januari.\nTermasuk 2 barista dan alat." },
   { storeId: "store-bdg", customerName: "SMA Negeri Bandung Raya", contact: "", items: [["Teh Tarik", 80, 17000], ["Donat Gula", 80, 10000]], discount: 0, status: "rejected", daysAgo: 30, validIn: -16, note: "" },
   { storeId: "store-sby", customerName: "PT Sinar Logistik", contact: "hrd@sinarlogistik.example", items: [["Kopi Susu Aren", 25, 24000], ["Nasi Goreng Kampung", 25, 34000]], discount: 0, status: "converted", daysAgo: 12, validIn: 0, note: "Makan siang rapat kerja", payHour: 11 },
   { storeId: "store-jks", customerName: "Startup Hub Kuningan", contact: "office@startuphub.example", items: [["Cold Brew", 24, 25000], ["Croissant Butter", 24, 22000]], discount: 0, status: "draft", daysAgo: 1, validIn: 13, note: "" },
@@ -565,7 +566,7 @@ function sourcing(p: Product, storeId: StoreId): { sup: Supplier; pack: number; 
   if (PASTRY.has(p.name)) return { sup: supplier(BAKERY[storeId]), pack: 5, lead: 1 };
   if (p.name === "Biji Kopi Arabika Gayo 250g" || p.name === "Drip Bag isi 10") return { sup: supplier("sup-gayo"), pack: 6, lead: 4 };
   if (p.name === "Biji Kopi Robusta Temanggung 250g") return { sup: supplier("sup-temanggung"), pack: 6, lead: 3 };
-  if (p.name === "Tumbler El Robusta") return { sup: supplier("sup-merch"), pack: 6, lead: 5 };
+  if (p.name === "Tumbler Kopi POS") return { sup: supplier("sup-merch"), pack: 6, lead: 5 };
   return null;
 }
 const RESTOCK_NOTE = (p: Product) =>
@@ -575,7 +576,7 @@ const RESTOCK_NOTE = (p: Product) =>
 const TRANSFER_PLAN: [number, StoreId, StoreId, [string, number][], string][] = [
   [41, "store-jks", "store-bdg", [["Biji Kopi Arabika Gayo 250g", 6]], "Stok Bandung habis, PO baru datang minggu depan"],
   [33, "store-bdg", "store-sby", [["Drip Bag isi 10", 8]], "Permintaan pelanggan korporat"],
-  [22, "store-sby", "store-jks", [["Tumbler El Robusta", 4]], ""],
+  [22, "store-sby", "store-jks", [["Tumbler Kopi POS", 4]], ""],
   [13, "store-jks", "store-bdg", [["Biji Kopi Robusta Temanggung 250g", 6]], "Untuk paket oleh-oleh akhir pekan"],
   [6, "store-jks", "store-bdg", [["Biji Kopi Arabika Gayo 250g", 6]], "Stok Bandung habis untuk pesanan reseller"],
   [3, "store-bdg", "store-jks", [["Drip Bag isi 10", 6]], ""],
@@ -782,7 +783,7 @@ function simulateStock(txs: SeedTx[]) {
   const open: { storeId: StoreId; sup: string; items: [string, number][]; status: "ordered" | "draft" | "cancelled"; daysAgo: number; note: string }[] = [
     { storeId: "store-sby", sup: "sup-gayo", items: [["Biji Kopi Arabika Gayo 250g", 12], ["Drip Bag isi 10", 12]], status: "ordered", daysAgo: 1, note: "Bayar transfer setelah barang sampai" },
     { storeId: "store-bdg", sup: "sup-temanggung", items: [["Biji Kopi Robusta Temanggung 250g", 18]], status: "ordered", daysAgo: 0, note: "Untuk stok libur akhir tahun" },
-    { storeId: "store-jks", sup: "sup-merch", items: [["Tumbler El Robusta", 24]], status: "draft", daysAgo: 0, note: "Tunggu konfirmasi desain warna baru" },
+    { storeId: "store-jks", sup: "sup-merch", items: [["Tumbler Kopi POS", 24]], status: "draft", daysAgo: 0, note: "Tunggu konfirmasi desain warna baru" },
     { storeId: "store-bdg", sup: "sup-bakery", items: [["Croissant Butter", 30], ["Donat Gula", 40]], status: "cancelled", daysAgo: 9, note: "Pesanan dobel" },
     { storeId: "store-jks", sup: "sup-gayo", items: [["Drip Bag isi 10", 30]], status: "cancelled", daysAgo: 27, note: "Harga naik, tunggu penawaran baru" },
   ];
@@ -987,7 +988,7 @@ async function main() {
     customers.length + SUPPLIERS.length + purchaseOrders.length + transfers.length + quotations.length;
   if (writes > WRITE_BUDGET) errors.push(`Perkiraan write ${writes} melebihi batas ${WRITE_BUDGET}; kecilkan --tx-days.`);
 
-  console.log(`Bisnis       : El Robusta (${BIZ_ID})`);
+  console.log(`Bisnis       : Kopi POS (${BIZ_ID})`);
   console.log(`Periode      : ${DAYS} hari ringkasan, ${TX_DAYS} hari struk, sampai ${jakartaKeys().dateKey}`);
   console.log(`Transaksi    : ${txs.length} (${txs.filter((t) => t.status === "void").length} void), ditulis ${txDocs.length}`);
   for (const s of STORES) {
@@ -1021,6 +1022,8 @@ async function main() {
   // pengaturan usaha (nama di struk, pajak, rekening) milik owner: dibawa melewati reset
   const settingsRef = bizRef.collection("settings").doc("general");
   const savedSettings = (await settingsRef.get()).data();
+  // nama usaha yang masih bawaan lama ikut nama baru; nama yang diubah owner sendiri tidak disentuh
+  if (savedSettings && OLD_NAMES.has(savedSettings.businessName)) savedSettings.businessName = DEFAULT_SETTINGS.businessName;
   if (RESET) {
     console.log("\nMenghapus data demo lama...");
     await db.recursiveDelete(bizRef);
@@ -1050,7 +1053,7 @@ async function main() {
   const openingStockAt = new Date(`${DAY_LIST[0].dateKey}T06:00:00+07:00`);
 
   writer.set(bizRef, {
-    name: "El Robusta",
+    name: "Kopi POS",
     ownerId: MEMBERS[0].uid,
     currency: "IDR",
     timezone: "Asia/Jakarta",

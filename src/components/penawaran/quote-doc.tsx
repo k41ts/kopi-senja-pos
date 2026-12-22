@@ -48,7 +48,7 @@ export function QuoteDoc({ quote, onClose }: { quote: QuoteRow; onClose: () => v
         <article id="quote-doc" className="num rounded-lg border border-border bg-surface px-10 py-10 text-[13px] leading-5">
           <header className="flex flex-wrap items-start justify-between gap-6 border-b border-ink pb-5">
             <div>
-              <p className="text-xl font-bold">{biz?.businessName || "El Robusta"}</p>
+              <p className="text-xl font-bold">{biz?.businessName || "Kopi POS"}</p>
               <p>{quote.storeName}</p>
               {biz?.phone && <p>Telp/WA {biz.phone}</p>}
               {biz?.npwp && <p>NPWP {biz.npwp}</p>}

@@ -85,7 +85,7 @@ function finding(stats: ScopeStat[], period: Period, clock: Clock) {
 }
 
 function downloadReport(docs: SummaryDoc[], stores: StoreRow[], keys: string[], period: Period, today: string) {
-  downloadXlsx(`el-robusta-${period}-${today}.xlsx`, summarySheets(docs, stores, keys));
+  downloadXlsx(`kopi-pos-${period}-${today}.xlsx`, summarySheets(docs, stores, keys));
 }
 
 export function OwnerDashboard({ member, uid }: { member: Member; uid: string }) {

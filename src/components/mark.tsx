@@ -1,4 +1,4 @@
-/** Tanda El Robusta: matahari terbenam di garis cakrawala, juga bentuk cangkir dilihat dari samping. */
+/** Tanda Kopi POS: matahari terbenam di garis cakrawala, juga bentuk cangkir dilihat dari samping. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">

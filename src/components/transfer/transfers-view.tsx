@@ -22,7 +22,7 @@ const STATUS: Record<Transfer["status"], { label: string; tone: "info" | "positi
   received: { label: "Diterima", tone: "positive" },
   cancelled: { label: "Dibatalkan", tone: "negative" },
 };
-const short = (name: string) => name.replace("El Robusta - ", "");
+const short = (name: string) => name.replace("Kopi POS - ", "");
 const day = (t: TransferRow) => jakartaKeys((t.receivedAt ?? t.sentAt)?.toDate() ?? new Date()).dateKey;
 
 export function TransfersView({ member, uid }: { member: Member; uid: string }) {

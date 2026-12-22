@@ -58,7 +58,7 @@ export function StoreForm({
     setV((p) => ({
       ...p,
       city,
-      name: touched.name ? p.name : city.trim() ? `El Robusta - ${city.trim()}` : "",
+      name: touched.name ? p.name : city.trim() ? `Kopi POS - ${city.trim()}` : "",
       code: touched.code || !isNew ? p.code : suggestCode(city),
     }));
   }

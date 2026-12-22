@@ -15,7 +15,7 @@ import { StatusPill, TxDetail } from "./tx-detail";
 import { type StatusFilter, type TxFilter, dayStats, filterTransactions, itemSummary, useDayTransactions } from "./use-transactions";
 
 const EMPTY_FILTER: TxFilter = { status: "all", payment: "all", search: "" };
-const city = (storeName: string) => storeName.replace("El Robusta - ", "");
+const city = (storeName: string) => storeName.replace("Kopi POS - ", "");
 
 function toReceipt(tx: TxRow, stores: StoreRow[]): ReceiptData {
   const store = stores.find((s) => s.id === tx.storeId);
