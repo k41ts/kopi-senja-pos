@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, LogOut, ReceiptText, Search, ShoppingBag, X } from "lucide-react";
+import { LayoutDashboard, LogOut, Minus, Plus, ReceiptText, Search, ShoppingBag, X } from "lucide-react";
 import { doc, onSnapshot } from "firebase/firestore";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -44,32 +44,60 @@ function StorePicker({ stores, value, onChange }: { stores: StoreRow[]; value: s
   );
 }
 
-function ProductTile({ p, stock, inCart, onAdd }: { p: ProductRow; stock: number | null; inCart: number; onAdd: () => void }) {
-  const out = stock !== null && stock - inCart <= 0;
-  const low = stock !== null && !out && stock <= 5;
+/** Satu baris daftar produk. Seluruh baris menambah satu; tombol kurang muncul setelah ada di pesanan. */
+function ProductItem({ p, stock, inCart, onAdd, onRemove }: { p: ProductRow; stock: number | null; inCart: number; onAdd: () => void; onRemove: () => void }) {
+  const left = stock === null ? null : Math.max(stock - inCart, 0);
+  const out = left === 0;
+  const stockLabel = left === null ? "" : out ? (inCart ? "sisa 0" : "habis") : `sisa ${num(left)}`;
+  const stockTone = out && !inCart ? "text-negative" : left !== null && left <= 5 ? "text-[var(--pill-warning-ink)]" : "text-muted";
   return (
-    <button
-      type="button"
-      onClick={onAdd}
-      disabled={out}
-      aria-label={`${p.name}, ${rupiah(p.price)}${stock === null ? "" : `, sisa ${stock}`}${inCart ? `, ${inCart} di pesanan` : ""}`}
-      className={`relative flex min-h-[96px] flex-col items-start justify-between rounded-lg border bg-surface p-3 text-left transition-[border-color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-raised ${
-        inCart ? "border-ink" : "border-border hover:border-control"
-      }`}
-    >
-      <span className="line-clamp-2 pr-6 leading-5 font-medium">{p.name}</span>
-      <span className="mt-2 flex w-full items-baseline justify-between gap-2">
-        <span className="num">{rupiah(p.price)}</span>
-        <span className={`num text-xs ${out ? "text-negative" : low ? "text-[var(--pill-warning-ink)]" : "text-muted"}`}>
-          {stock === null ? "" : out ? "habis" : `sisa ${num(stock - inCart)}`}
+    <li className={`flex items-center border-t border-rule pr-2 first:border-t-0 ${inCart ? "bg-ground" : out ? "" : "hover:bg-[#fafafa]"}`}>
+      <button
+        type="button"
+        onClick={onAdd}
+        disabled={out}
+        aria-label={`Tambah ${p.name}, ${rupiah(p.price)}${stockLabel ? `, ${stockLabel}` : ""}`}
+        className="flex min-h-[52px] min-w-0 flex-1 items-center gap-4 py-2 pr-3 pl-4 text-left -outline-offset-2 active:bg-active disabled:cursor-not-allowed"
+      >
+        <span className="min-w-0 flex-1">
+          <span className={`block font-medium ${out && !inCart ? "text-muted" : ""}`}>{p.name}</span>
+          <span className="num flex gap-2 text-[13px] text-muted sm:hidden">
+            {rupiah(p.price)}
+            <span className={stockTone}>{stockLabel}</span>
+          </span>
         </span>
-      </span>
-      {inCart > 0 && (
-        <span className="num absolute top-2.5 right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-xs font-medium text-white">
-          {inCart}
-        </span>
-      )}
-    </button>
+        <span className={`num hidden w-24 flex-none text-right text-xs sm:block ${stockTone}`}>{stockLabel}</span>
+        <span className={`num hidden w-20 flex-none text-right sm:block ${out && !inCart ? "text-muted" : ""}`}>{rupiah(p.price)}</span>
+      </button>
+      <div className="flex w-[116px] flex-none items-center justify-end">
+        {inCart > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label={`Kurangi ${p.name}`}
+              className="flex size-10 items-center justify-center rounded-md border border-control bg-surface hover:border-ink active:bg-raised"
+            >
+              <Minus size={16} aria-hidden />
+            </button>
+            <span className="num w-9 text-center font-medium" aria-live="polite">
+              {num(inCart)}
+            </span>
+          </>
+        )}
+        {/* baris di sebelahnya sudah tombol "Tambah" untuk keyboard dan pembaca layar */}
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={out}
+          tabIndex={-1}
+          aria-hidden
+          className="flex size-10 items-center justify-center rounded-md border border-control bg-surface hover:border-ink active:bg-raised disabled:opacity-40"
+        >
+          <Plus size={16} aria-hidden />
+        </button>
+      </div>
+    </li>
   );
 }
 
@@ -149,12 +177,21 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
     );
   }, [productList, category, search]);
 
+  // daftar dikelompokkan per kategori; produk tanpa kategori yang dikenal tetap tampil di akhir
+  const groups = useMemo(() => {
+    const known = new Set(categories.map((c) => c.id));
+    return [
+      ...categories.map((c) => ({ id: c.id, name: c.name, items: visible.filter((p) => p.categoryId === c.id) })),
+      { id: "other", name: "Lainnya", items: visible.filter((p) => !known.has(p.categoryId)) },
+    ].filter((g) => g.items.length > 0);
+  }, [visible, categories]);
+
   const priced: PricedLine[] = quote
     ? quote.items.map((i) => ({ productId: i.productId, qty: i.qty, name: i.name, price: i.price, subtotal: i.price * i.qty, stock: stock ? (stock.get(i.productId)?.qty ?? 0) : null }))
     : priceLines(lines, productList, stock);
   const totals = cartTotals(priced, quote ? quote.discount : Number(payment.discount || 0), rates);
   const quoteCustomer: PickedCustomer | null = quote?.customerId ? { id: quote.customerId, name: quote.customerName, phone: "" } : null;
-  const qtyOf = (id: string) => lines.find((l) => l.productId === id)?.qty ?? 0;
+  const qtyOf = (id: string) => (quote ? 0 : (lines.find((l) => l.productId === id)?.qty ?? 0));
 
   function setQty(productId: string, qty: number) {
     setError("");
@@ -355,11 +392,14 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-28 lg:pb-6">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-28 lg:pb-6">
             {products.status === "loading" && (
-              <div aria-busy="true" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <div key={i} className="h-[96px] rounded-lg bg-raised" />
+              <div aria-busy="true" className="overflow-hidden rounded-lg border border-border bg-surface">
+                {Array.from({ length: 10 }, (_, i) => (
+                  <div key={i} className="flex h-[52px] items-center justify-between border-t border-rule px-4 first:border-t-0">
+                    <div className="h-3.5 w-40 rounded bg-raised" />
+                    <div className="h-3.5 w-16 rounded bg-raised" />
+                  </div>
                 ))}
               </div>
             )}
@@ -376,13 +416,27 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
                 Tidak ada produk yang cocok dengan “{search}”.
               </p>
             )}
-            {visible.length > 0 && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-                {visible.map((p) => (
-                  <ProductTile key={p.id} p={p} stock={stock ? (stock.get(p.id)?.qty ?? 0) : null} inCart={qtyOf(p.id)} onAdd={() => add(p)} />
-                ))}
-              </div>
-            )}
+            <div className="flex flex-col gap-5">
+              {groups.map((g) => (
+                <section key={g.id} aria-labelledby={`cat-${g.id}`}>
+                  <h2 id={`cat-${g.id}`} className="sticky top-0 z-10 bg-ground px-4 py-2 font-medium">
+                    {g.name}
+                  </h2>
+                  <ul className="overflow-hidden rounded-lg border border-border bg-surface">
+                    {g.items.map((p) => (
+                      <ProductItem
+                        key={p.id}
+                        p={p}
+                        stock={stock ? (stock.get(p.id)?.qty ?? 0) : null}
+                        inCart={qtyOf(p.id)}
+                        onAdd={() => add(p)}
+                        onRemove={() => setQty(p.id, qtyOf(p.id) - 1)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
           </div>
         </section>
 
