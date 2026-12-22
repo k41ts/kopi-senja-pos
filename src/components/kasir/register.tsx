@@ -57,19 +57,15 @@ function ProductItem({ p, stock, inCart, onAdd, onRemove }: { p: ProductRow; sto
         onClick={onAdd}
         disabled={out}
         aria-label={`Tambah ${p.name}, ${rupiah(p.price)}${stockLabel ? `, ${stockLabel}` : ""}`}
-        className="flex min-h-[52px] min-w-0 flex-1 items-center gap-4 py-2 pr-3 pl-4 text-left -outline-offset-2 active:bg-active disabled:cursor-not-allowed"
+        className="min-h-14 min-w-0 flex-1 py-2 pr-3 pl-4 text-left -outline-offset-2 active:bg-active disabled:cursor-not-allowed"
       >
-        <span className="min-w-0 flex-1">
-          <span className={`block font-medium ${out && !inCart ? "text-muted" : ""}`}>{p.name}</span>
-          <span className="num flex gap-2 text-[13px] text-muted sm:hidden">
-            {rupiah(p.price)}
-            <span className={stockTone}>{stockLabel}</span>
-          </span>
+        <span className={`block font-medium ${out && !inCart ? "text-muted" : ""}`}>{p.name}</span>
+        <span className="num flex items-baseline gap-2.5">
+          <span className={out && !inCart ? "text-muted" : ""}>{rupiah(p.price)}</span>
+          <span className={`text-xs ${stockTone}`}>{stockLabel}</span>
         </span>
-        <span className={`num hidden w-24 flex-none text-right text-xs sm:block ${stockTone}`}>{stockLabel}</span>
-        <span className={`num hidden w-20 flex-none text-right sm:block ${out && !inCart ? "text-muted" : ""}`}>{rupiah(p.price)}</span>
       </button>
-      <div className="flex w-[116px] flex-none items-center justify-end">
+      <div className="flex flex-none items-center justify-end">
         {inCart > 0 && (
           <>
             <button
@@ -392,11 +388,11 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-28 lg:pb-6">
+          <div className="@container min-h-0 flex-1 overflow-y-auto px-4 pb-28 lg:pb-6">
             {products.status === "loading" && (
               <div aria-busy="true" className="overflow-hidden rounded-lg border border-border bg-surface">
                 {Array.from({ length: 10 }, (_, i) => (
-                  <div key={i} className="flex h-[52px] items-center justify-between border-t border-rule px-4 first:border-t-0">
+                  <div key={i} className="flex h-14 items-center justify-between border-t border-rule px-4 first:border-t-0">
                     <div className="h-3.5 w-40 rounded bg-raised" />
                     <div className="h-3.5 w-16 rounded bg-raised" />
                   </div>
@@ -416,10 +412,11 @@ export function Register({ member, uid }: { member: Member; uid: string }) {
                 Tidak ada produk yang cocok dengan “{search}”.
               </p>
             )}
-            <div className="flex flex-col gap-5">
+            {/* seperti kartu menu: dua atau tiga kolom kategori kalau lebarnya cukup, supaya nama, harga, dan tombol tidak berjauhan */}
+            <div className="gap-4 @2xl:columns-2 @6xl:columns-3">
               {groups.map((g) => (
-                <section key={g.id} aria-labelledby={`cat-${g.id}`}>
-                  <h2 id={`cat-${g.id}`} className="sticky top-0 z-10 bg-ground px-4 py-2 font-medium">
+                <section key={g.id} aria-labelledby={`cat-${g.id}`} className="break-inside-avoid pb-4">
+                  <h2 id={`cat-${g.id}`} className="sticky top-0 z-10 bg-ground px-4 py-2 font-medium @2xl:static">
                     {g.name}
                   </h2>
                   <ul className="overflow-hidden rounded-lg border border-border bg-surface">
