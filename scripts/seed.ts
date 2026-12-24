@@ -1160,8 +1160,8 @@ async function main() {
   await writer.close();
 
   console.log(`\nSelesai: ${done} dokumen ditulis.`);
-  console.log(`Owner: ${MEMBERS[0].name} <${MEMBERS[0].email}> (login Google)`);
-  for (const o of EXTRA_OWNERS) console.log(`Owner tambahan: ${o.name} <${o.email}> (login Google)`);
+  console.log(`Owner: ${MEMBERS[0].name} (login Google)`);
+  for (const o of EXTRA_OWNERS) console.log(`Owner tambahan: ${o.name} (login Google)`);
   console.log(password ? "Akun manager/kasir contoh aktif (password dari DEMO_PASSWORD)." : "Akun manager/kasir contoh dinonaktifkan.");
 }
 

@@ -36,9 +36,9 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
-          OWNER_EMAIL: ${{ vars.OWNER_EMAIL }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
           OWNER_NAME: ${{ vars.OWNER_NAME }}
-          EXTRA_OWNER_EMAILS: ${{ vars.EXTRA_OWNER_EMAILS }}
+          EXTRA_OWNER_EMAILS: ${{ secrets.EXTRA_OWNER_EMAILS }}
         run: |
           key="$RUNNER_TEMP/sa.json"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
