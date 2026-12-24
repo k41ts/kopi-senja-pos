@@ -1161,7 +1161,7 @@ async function main() {
 
   console.log(`\nSelesai: ${done} dokumen ditulis.`);
   console.log(`Owner: ${MEMBERS[0].name} (login Google)`);
-  for (const o of EXTRA_OWNERS) console.log(`Owner tambahan: ${o.name} (login Google)`);
+  if (EXTRA_OWNERS.length) console.log(`Owner tambahan: ${EXTRA_OWNERS.length} akun (login Google)`);
   console.log(password ? "Akun manager/kasir contoh aktif (password dari DEMO_PASSWORD)." : "Akun manager/kasir contoh dinonaktifkan.");
 }
 
