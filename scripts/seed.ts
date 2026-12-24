@@ -6,6 +6,8 @@
  *   npx tsx seed.ts --reset            # hapus data demo lama dulu, lalu tulis ulang
  *   npx tsx seed.ts --days=30          # jumlah hari ringkasan (default 60)
  *   npx tsx seed.ts --tx-days=14       # jumlah hari dokumen struk (default 21)
+ *   npx tsx seed.ts --dry-run --daily-log=data/penjualan-harian.csv
+ *                                      # tambah rekap penjualan kemarin ke CSV, tanpa menyentuh Firestore
  *
  * Env:
  *   OWNER_EMAIL                        # email Google owner; akun owner demo tidak dibuat
@@ -22,6 +24,8 @@
  * Admin SDK melewati security rules, jadi script ini jangan pernah dijalankan dari browser.
  */
 
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
@@ -48,6 +52,7 @@ const SALE_MOVE_DAYS = 2;
 const WRITE_BUDGET = 6500;
 const RESET = hasFlag("reset");
 const DRY_RUN = hasFlag("dry-run");
+const DAILY_LOG = args.find((a) => a.startsWith("--daily-log="))?.slice("--daily-log=".length);
 const BIZ_ID = "demo-kopi-senja";
 const OLD_NAMES = new Set(["El Robusta", "Kopi Senja"]);
 
@@ -971,6 +976,30 @@ async function connect() {
   return { db, auth, password };
 }
 
+/**
+ * Tambah satu baris rekap penjualan kemarin ke CSV. "Kemarin" dihitung dari tanggal UTC, sama dengan
+ * tanggal commit di runner GitHub, jadi run pertama tiap hari selalu menambah tepat satu baris.
+ * Tanggal yang sudah tercatat dilewati.
+ */
+function appendDailyLog(path: string, daily: Map<string, SummaryAcc>) {
+  const dateKey = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const lines = existsSync(path) ? readFileSync(path, "utf8").split(/\r?\n/) : [];
+  if (lines.some((l) => l.startsWith(`${dateKey},`))) {
+    console.log(`Rekap harian : ${dateKey} sudah ada di ${path}`);
+    return;
+  }
+  const all = daily.get(summaryId("ALL", dateKey));
+  if (!all) throw new Error(`Tidak ada ringkasan untuk ${dateKey}.`);
+  if (!existsSync(path)) {
+    mkdirSync(dirname(path), { recursive: true });
+    const header = ["tanggal", "transaksi", "item", "omzet", "laba_kotor", ...STORES.map((s) => `omzet_${s.code.toLowerCase()}`)];
+    appendFileSync(path, header.join(",") + "\n");
+  }
+  const perStore = STORES.map((s) => daily.get(summaryId(s.id, dateKey))?.revenue ?? 0);
+  appendFileSync(path, [dateKey, all.txCount - all.voidCount, all.itemsSold, all.revenue, all.grossProfit, ...perStore].join(",") + "\n");
+  console.log(`Rekap harian : ${dateKey} ditambahkan ke ${path}`);
+}
+
 async function main() {
   const live = DRY_RUN ? null : await connect();
   const txs = generateTransactions();
@@ -1011,9 +1040,10 @@ async function main() {
     process.exit(1);
   }
   console.log("Cek konsistensi: OK");
+  if (DAILY_LOG) appendDailyLog(DAILY_LOG, daily);
 
   if (DRY_RUN) {
-    console.log("\n--dry-run: tidak ada yang ditulis.");
+    console.log("\n--dry-run: tidak ada yang ditulis ke Firestore.");
     return;
   }
   const { db, auth, password } = live!;

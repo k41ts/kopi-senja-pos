@@ -44,3 +44,36 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
           GOOGLE_APPLICATION_CREDENTIALS="$key" npx tsx scripts/seed.ts --reset
           rm -f "$key"
+
+  # Catat rekap penjualan kemarin ke data/penjualan-harian.csv, satu commit per hari. Terpisah dari
+  # job seed: tidak butuh Firebase, dan tetap jalan kalau seed gagal.
+  daily-log:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsx scripts/seed.ts --dry-run --daily-log=data/penjualan-harian.csv
+
+      - name: Commit rekap
+        run: |
+          git add data/penjualan-harian.csv
+          if git diff --cached --quiet; then
+            echo "Rekap hari ini sudah ada."
+            exit 0
+          fi
+          git config user.name "Zaidanikram"
+          git config user.email "95071735+k41ts@users.noreply.github.com"
+          git commit -m "Add daily sales recap for $(date -u -d yesterday +%F)"
+          git pull --rebase
+          git push
