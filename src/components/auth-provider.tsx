@@ -1,7 +1,7 @@
 "use client";
 
 import { type User, onAuthStateChanged, signInAnonymously, signOut } from "firebase/auth";
-import { doc, getDoc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, getDocFromServer, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
 import { createContext, useContext, useEffect, useState } from "react";
 import { BIZ_ID, auth, db } from "@/lib/firebase";
 import type { Invite, Member } from "@/lib/pos/types";
@@ -36,6 +36,22 @@ async function claimInvite(user: User): Promise<Member | null> {
 
 const memberRef = (uid: string) => doc(db, "pos_businesses", BIZ_ID, "members", uid);
 
+/**
+ * Tepat setelah dokumen member ditulis, rules di server kadang belum melihatnya dan menolak pembacaan
+ * pertama. Tunggu sampai dokumen bisnis (syaratnya sama: harus member) bisa dibaca, maksimal ±6 detik.
+ */
+async function waitForAccess() {
+  for (let i = 0; i < 20; i++) {
+    try {
+      await getDocFromServer(doc(db, "pos_businesses", BIZ_ID));
+      return;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "permission-denied") throw e;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+}
+
 let joiningDemo = false;
 /** Masuk sebagai pengunjung demo: akun anonim baru + dokumen member sesuai role yang dipilih. */
 export async function joinDemo(member: Member) {
@@ -57,12 +73,15 @@ export async function joinDemo(member: Member) {
  */
 function watchDemoMember(user: User, setState: (s: AuthState) => void, onReset: () => void) {
   let seen = false;
+  let stopped = false;
+  let access: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const leave = () => {
     if (joiningDemo) return;
     onReset();
     signOut(auth);
   };
+  const fail = () => setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." });
   const stop = onSnapshot(
     memberRef(user.uid),
     { includeMetadataChanges: true },
@@ -73,14 +92,17 @@ function watchDemoMember(user: User, setState: (s: AuthState) => void, onReset: 
       if (snap.exists()) {
         seen = true;
         const member = snap.data() as Member;
-        setState(member.active ? { status: "signed-in", user, member } : { status: "no-access", user, reason: "deactivated" });
+        if (!member.active) return setState({ status: "no-access", user, reason: "deactivated" });
+        access ??= waitForAccess();
+        access.then(() => !stopped && setState({ status: "signed-in", user, member }), () => !stopped && fail());
       } else if (seen) leave();
       // tab lain mungkin sedang menulis dokumennya, jadi beri jeda sebelum keluar
       else timer = setTimeout(leave, 3000);
     },
-    () => setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." }),
+    fail,
   );
   return () => {
+    stopped = true;
     clearTimeout(timer);
     stop();
   };
