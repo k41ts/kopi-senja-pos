@@ -141,6 +141,7 @@ Datanya deterministik, jadi hasilnya selalu sama tiap dijalankan. Ringkasan dihi
 
 | Akun | Role | Akses |
 |---|---|---|
+| Pengunjung demo (akun anonim) | owner, manager, atau cashier | semua cabang / Bandung |
 | `OWNER_EMAIL` (login Google) | owner | semua cabang |
 | `manager.bdg@kopipos.test` | manager | Bandung |
 | `kasir.bdg@kopipos.test` | cashier | Bandung |
@@ -166,7 +167,7 @@ $env:OWNER_EMAIL = "email-google-lu@gmail.com"; $env:FIREBASE_PROJECT_ID = "demo
 $env:GOOGLE_APPLICATION_CREDENTIALS = "C:\path\ke\service-account.json"; $env:FIREBASE_PROJECT_ID = "id-project-lu"; $env:OWNER_EMAIL = "email-google-lu@gmail.com"; $env:OWNER_NAME = "Nama"; npx tsx scripts/seed.ts --reset
 ```
 
-Di project asli, aktifkan dulu login **Email/Password** dan **Google** di Firebase Console → Authentication, lalu deploy rules dan index-nya:
+Di project asli, aktifkan dulu login **Email/Password**, **Google**, dan **Anonymous** di Firebase Console → Authentication, lalu deploy rules dan index-nya:
 ```powershell
 npx firebase deploy --only firestore:rules,firestore:indexes
 ```

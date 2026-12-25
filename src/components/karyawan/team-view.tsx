@@ -7,6 +7,7 @@ import { Shell } from "@/components/dashboard/shell";
 import { ErrorBlock, Panel, SkeletonRows } from "@/components/dashboard/ui";
 import { type InviteRow, type MemberRow, useAllStores, useInvites, useMembers } from "@/components/org/use-org";
 import { ListWithPanel, Segmented, primaryBtn } from "@/components/side-panel";
+import { DEMO_EMAIL } from "@/lib/demo";
 import { num } from "@/lib/format";
 import type { Member } from "@/lib/pos/types";
 import { InviteDetail, InviteForm, MemberForm } from "./member-forms";
@@ -32,7 +33,8 @@ export function TeamView({ member, uid }: { member: Member; uid: string }) {
   const [filter, setFilter] = useState<Filter>("active");
   const close = useCallback(() => setSel(null), [setSel]);
 
-  const people = members.status === "ready" ? members.data : [];
+  // pengunjung demo lain bukan bagian dari tim contoh
+  const people = members.status === "ready" ? members.data.filter((m) => m.email !== DEMO_EMAIL || m.uid === uid) : [];
   const pending = invites.status === "ready" ? invites.data : [];
   const shown = people.filter((m) => (filter === "active" ? m.active : !m.active));
   const cityOf = (ids: string[], role: Member["role"]) =>
@@ -97,7 +99,7 @@ export function TeamView({ member, uid }: { member: Member; uid: string }) {
                     {m.uid === uid && <span className="font-normal text-muted"> · kamu</span>}
                   </>
                 ),
-                sub: m.email,
+                sub: m.email === DEMO_EMAIL ? "Pengunjung demo" : m.email || "Akun Google",
                 role: ROLE_LABEL[m.role],
                 where: cityOf(m.storeIds, m.role),
                 status: m.active ? <span className="text-xs text-muted">Aktif</span> : <Pill tone="neutral">Nonaktif</Pill>,

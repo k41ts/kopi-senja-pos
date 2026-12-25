@@ -3,9 +3,13 @@
 import { GoogleAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { NO_ACCESS_TEXT, useAuth } from "@/components/auth-provider";
+import { NO_ACCESS_TEXT, joinDemo, useAuth } from "@/components/auth-provider";
 import { Mark } from "@/components/mark";
-import { auth } from "@/lib/firebase";
+import { DEMO_BIZ_ID, DEMO_ROLES } from "@/lib/demo";
+import { BIZ_ID, auth } from "@/lib/firebase";
+import type { Member } from "@/lib/pos/types";
+
+const IS_DEMO = BIZ_ID === DEMO_BIZ_ID;
 
 function errorMessage(code?: string) {
   switch (code) {
@@ -29,6 +33,10 @@ function errorMessage(code?: string) {
       return "Login Google belum diizinkan untuk alamat ini.";
     case "auth/network-request-failed":
       return "Tidak ada koneksi ke server. Periksa internet lalu coba lagi.";
+    case "permission-denied":
+      return "Data demo sedang diisi ulang. Tunggu sekitar satu menit lalu coba lagi.";
+    case "resource-exhausted":
+      return "Kuota demo hari ini sudah habis. Coba lagi besok.";
     default:
       return "Gagal masuk. Coba lagi.";
   }
@@ -54,6 +62,8 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"masuk" | "daftar">("masuk");
   const signUp = mode === "daftar";
+  // akun yang sudah masuk tapi ditolak tetap melihat formulir berisi alasannya
+  const [ownAccount, setOwnAccount] = useState(!IS_DEMO || state.status === "no-access");
 
   useEffect(() => {
     if (state.status === "signed-in") router.replace(state.member.role === "owner" ? "/dashboard" : "/kasir");
@@ -65,6 +75,17 @@ function LoginForm() {
     try {
       if (create) await createUserWithEmailAndPassword(auth, e.trim(), p);
       else await signInWithEmailAndPassword(auth, e, p);
+    } catch (err) {
+      setError(errorMessage((err as { code?: string }).code));
+      setBusy(false);
+    }
+  }
+
+  async function startDemo(member: Member) {
+    setBusy(true);
+    setError("");
+    try {
+      await joinDemo(member);
     } catch (err) {
       setError(errorMessage((err as { code?: string }).code));
       setBusy(false);
@@ -84,6 +105,66 @@ function LoginForm() {
       if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") setError(errorMessage(code));
       setBusy(false);
     }
+  }
+
+  if (!ownAccount) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4 py-12">
+        <div className="w-full max-w-[380px]">
+          <div className="mb-8 flex items-center gap-3">
+            <Mark size={32} />
+            <span className="text-base font-medium">Kopi POS</span>
+          </div>
+
+          <h1 className="text-2xl font-medium tracking-[-0.01em]">Mau coba sebagai siapa?</h1>
+          <p className="mt-1 text-muted">Demo dengan data contoh, tanpa perlu akun. Silakan ubah apa saja.</p>
+
+          {state.status === "signed-out" && state.demoReset && (
+            <p role="status" className="mt-4 rounded-md bg-raised px-3 py-2.5">
+              Data demo baru saja diisi ulang. Pilih role untuk masuk lagi.
+            </p>
+          )}
+
+          <ul className="mt-8 overflow-hidden rounded-lg border border-border bg-surface">
+            {DEMO_ROLES.map((r) => (
+              <li key={r.role} className="border-t border-rule first:border-t-0">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => startDemo(r.member)}
+                  className="block w-full px-5 py-4 text-left transition-colors hover:bg-active disabled:opacity-60"
+                >
+                  <span className="block font-medium">{r.label}</span>
+                  <span className="block text-muted">{r.note}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <p role={error ? "alert" : "status"} className={`mt-4 ${error ? "text-[var(--pill-negative-ink)]" : "text-muted"}`}>
+            {error ||
+              (busy
+                ? "Menyiapkan demo…"
+                : "Perubahanmu terlihat oleh pengunjung lain dan dihapus saat data diisi ulang beberapa kali sehari. Jangan masukkan data asli.")}
+          </p>
+
+          <p className="mt-6 text-muted">
+            Punya akun sendiri?{" "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setOwnAccount(true);
+                setError("");
+              }}
+              className="font-medium text-ink hover:underline"
+            >
+              Masuk dengan akun
+            </button>
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -187,6 +268,22 @@ function LoginForm() {
           </button>
         </p>
 
+        {IS_DEMO && (
+          <p className="mt-2 text-center text-muted">
+            Cuma mau lihat-lihat?{" "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setOwnAccount(false);
+                setError("");
+              }}
+              className="font-medium text-ink hover:underline"
+            >
+              Coba demo
+            </button>
+          </p>
+        )}
       </div>
     </main>
   );

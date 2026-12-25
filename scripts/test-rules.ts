@@ -11,12 +11,13 @@
 import { initializeApp as adminApp } from "firebase-admin/app";
 import { getAuth as adminAuth } from "firebase-admin/auth";
 import { deleteApp, initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from "firebase/auth";
-import { type Firestore, collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, increment, orderBy, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { connectAuthEmulator, getAuth, signInAnonymously, signInWithEmailAndPassword } from "firebase/auth";
+import { type Firestore, collection, connectFirestoreEmulator, doc, getDoc, getDocs, deleteDoc, getFirestore, increment, orderBy, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { receivePurchase, savePurchase, saveQuote, sendTransfer, settleTransfer } from "../src/lib/pos/flow-service";
 import { createCustomer, createSupplier, saveSettings } from "../src/lib/pos/org-service";
 import { checkout, inventoryId, jakartaKeys, summaryId, voidTransaction } from "../src/lib/pos/pos-service";
 import { DEFAULT_SETTINGS } from "../src/lib/pos/charges";
+import { DEMO_ROLES } from "../src/lib/demo";
 import type { Customer, InventoryItem, Quotation, SaleTransaction, Summary } from "../src/lib/pos/types";
 
 // skrip ini memberi password ke akun owner: jangan pernah jalan ke project asli
@@ -62,14 +63,14 @@ function eq(a: unknown, b: unknown, what: string) {
   if (a !== b) throw new Error(`${what}: ${a} ≠ ${b}`);
 }
 
-async function login(email: string, name: string): Promise<{ db: Firestore; uid: string; name: string }> {
-  const app = initializeApp({ apiKey: "demo", projectId: PROJECT, authDomain: "demo" }, email);
+async function login(email: string | null, name: string): Promise<{ db: Firestore; uid: string; name: string }> {
+  const app = initializeApp({ apiKey: "demo", projectId: PROJECT, authDomain: "demo" }, email ?? name);
   const auth = getAuth(app);
   connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, { disableWarnings: true });
   const db = getFirestore(app);
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST!.split(":");
   connectFirestoreEmulator(db, host, Number(port));
-  const cred = await signInWithEmailAndPassword(auth, email, PASSWORD);
+  const cred = email ? await signInWithEmailAndPassword(auth, email, PASSWORD) : await signInAnonymously(auth);
   apps.push(app);
   return { db, uid: cred.user.uid, name };
 }
@@ -218,6 +219,44 @@ async function main() {
   await ok("penawaran yang sudah jadi transaksi tidak bisa dipakai lagi", async () => {
     try { await checkout(kasir.db, { bizId: BIZ, store: BDG, cashier: kasir, lines: [], paymentMethod: "qris", quoteId }); } catch { return; }
     throw new Error("dipakai dua kali");
+  });
+
+  console.log("Pengunjung demo (akun anonim)");
+  const [asOwner, asManager, asCashier] = DEMO_ROLES.map((r) => r.member);
+  const vOwner = await login(null, asOwner.name);
+  const vManager = await login(null, asManager.name);
+  const vKasir = await login(null, asCashier.name);
+  await denied("belum memilih role: tidak bisa membaca produk", () => getDocs(collection(vOwner.db, `pos_businesses/${BIZ}/products`)));
+  await denied("tidak bisa mengarang nama sendiri", () => setDoc(ref(vOwner.db, `members/${vOwner.uid}`), { ...asOwner, name: "Orang Lain" }));
+  await denied("tidak bisa jadi kasir dengan akses semua cabang", () => setDoc(ref(vKasir.db, `members/${vKasir.uid}`), { ...asCashier, storeIds: [BDG.id, JKS.id] }));
+  await denied("tidak bisa membuat member untuk uid lain", () => setDoc(ref(vOwner.db, "members/orang-lain"), asOwner));
+  await denied("akun email biasa tidak bisa memilih role sendiri", () => setDoc(ref(kasir.db, `members/${kasir.uid}`), asOwner));
+  await ok("memilih role owner, manager, dan kasir", async () => {
+    await setDoc(ref(vOwner.db, `members/${vOwner.uid}`), asOwner);
+    await setDoc(ref(vManager.db, `members/${vManager.uid}`), asManager);
+    await setDoc(ref(vKasir.db, `members/${vKasir.uid}`), asCashier);
+  });
+  await denied("kasir demo tidak bisa menaikkan role-nya", () => setDoc(ref(vKasir.db, `members/${vKasir.uid}`), asOwner));
+  await denied("kasir demo tidak bisa mengubah harga", () => updateDoc(ref(vKasir.db, "products/p-americano"), { price: 1 }));
+  await ok("owner demo mengubah harga dan pengaturan", async () => {
+    const { price } = await read<{ price: number }>(vOwner.db, "products/p-americano");
+    await updateDoc(ref(vOwner.db, "products/p-americano"), { price: price + 1000 });
+    await updateDoc(ref(vOwner.db, "products/p-americano"), { price });
+    await saveSettings(vOwner.db, BIZ, { ...DEFAULT_SETTINGS, businessName: "Diubah pengunjung" });
+  });
+  await denied("owner demo tidak bisa mengubah dokumen bisnis", () => updateDoc(doc(vOwner.db, `pos_businesses/${BIZ}`), { demo: false }));
+  await denied("owner demo tidak bisa menghapus dokumen bisnis", () => deleteDoc(doc(vOwner.db, `pos_businesses/${BIZ}`)));
+  await denied("pengunjung tidak bisa membuat bisnis baru", () => setDoc(doc(vOwner.db, "pos_businesses/bisnis-baru"), { ownerId: vOwner.uid, demo: true }));
+  await denied("owner demo tidak bisa mengubah owner asli", () => updateDoc(ref(vOwner.db, `members/${owner.uid}`), { active: false }));
+  await denied("cadangan pengaturan tidak bisa dibaca", () => getDoc(doc(vOwner.db, `pos_private/${BIZ}-settings`)));
+  await ok("kasir demo checkout, manager demo membatalkan", async () => {
+    const r = await checkout(vKasir.db, { bizId: BIZ, store: BDG, cashier: vKasir, lines: [{ productId: "p-americano", qty: 1 }], paymentMethod: "qris" });
+    await voidTransaction(vManager.db, BIZ, r.id, vManager, "uji");
+  });
+  await ok("email asli owner tidak ada di daftar member", async () => {
+    const snap = await getDocs(collection(vKasir.db, `pos_businesses/${BIZ}/members`));
+    const leaked = snap.docs.filter((d) => !/@kopipos\.test$|^demo$|^$/.test(d.data().email) || JSON.stringify(d.data()).toLowerCase().includes(OWNER_EMAIL.split("@")[0].toLowerCase() + "@"));
+    eq(leaked.length, 0, "dokumen member dengan email asli");
   });
 
   await saveSettings(owner.db, BIZ, DEFAULT_SETTINGS); // kembalikan supaya uji berikutnya bersih

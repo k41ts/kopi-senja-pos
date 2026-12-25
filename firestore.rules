@@ -28,8 +28,13 @@ service cloud.firestore {
       }
 
       allow read: if isMember();
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if isOwner();
+      // pengunjung demo (akun anonim) tidak boleh membuat bisnis, mengubah, atau menghapus dokumen bisnis:
+      // tanpa dokumen itu pengunjung berikutnya tidak bisa masuk sampai seed berikutnya
+      function isVisitor() {
+        return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
+      }
+      allow create: if request.auth != null && !isVisitor() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isOwner() && !isVisitor();
 
       function invitePath() {
         return /databases/$(database)/documents/pos_businesses/$(bizId)/invites/$(request.auth.token.email.lower());
@@ -61,6 +66,18 @@ service cloud.firestore {
           && request.auth.uid == uid
           && get(/databases/$(database)/documents/pos_businesses/$(bizId)).data.ownerId == uid
           && request.resource.data.role == 'owner';
+
+        // demo publik: pengunjung anonim memilih role-nya sendiri. Hanya untuk bisnis dengan demo: true
+        // (ditulis seed); jangan pernah menyalakannya di bisnis sungguhan.
+        allow create: if isVisitor()
+          && request.auth.uid == uid
+          && get(/databases/$(database)/documents/pos_businesses/$(bizId)).data.get('demo', false) == true
+          && request.resource.data.keys().hasOnly(memberFields())
+          && request.resource.data.email == 'demo'
+          && request.resource.data.active == true
+          && ((request.resource.data.role == 'owner' && request.resource.data.name == 'Owner Demo' && request.resource.data.storeIds == [])
+            || (request.resource.data.role == 'manager' && request.resource.data.name == 'Manager Demo' && request.resource.data.storeIds == ['store-bdg'])
+            || (request.resource.data.role == 'cashier' && request.resource.data.name == 'Kasir Demo' && request.resource.data.storeIds == ['store-bdg']));
 
         // klaim undangan: isi harus persis sama dengan undangan untuk email yang sedang login.
         // Catatan produksi: tambahkan request.auth.token.email_verified == true

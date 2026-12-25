@@ -11,9 +11,9 @@
  *
  * Env:
  *   OWNER_EMAIL                        # email Google owner; akun owner demo tidak dibuat
- *   OWNER_NAME                         # nama owner (default: bagian depan email)
+ *   OWNER_NAME                         # nama owner (default "Owner"), tampil ke pengunjung demo
  *   EXTRA_OWNER_EMAILS                 # opsional: owner tambahan (login Google), dipisah koma.
- *                                      # Boleh "email:Nama"; nama default = bagian depan email.
+ *                                      # Boleh "email:Nama"; nama default "Owner 2", dst.
  *   DEMO_PASSWORD                      # opsional: kalau diisi, akun manager/kasir contoh bisa login
  *                                      # dengan password ini. Kalau kosong, akun-akun itu dinonaktifkan.
  *   GOOGLE_APPLICATION_CREDENTIALS     # path service account JSON (project asli)
@@ -27,7 +27,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
+import { type Auth, getAuth } from "firebase-admin/auth";
 import { Timestamp, getFirestore } from "firebase-admin/firestore";
 import { DEFAULT_SETTINGS } from "../src/lib/pos/charges";
 import { inventoryId, jakartaKeys, summaryId } from "../src/lib/pos/pos-service";
@@ -54,7 +54,6 @@ const RESET = hasFlag("reset");
 const DRY_RUN = hasFlag("dry-run");
 const DAILY_LOG = args.find((a) => a.startsWith("--daily-log="))?.slice("--daily-log=".length);
 const BIZ_ID = "demo-kopi-senja";
-const OLD_NAMES = new Set(["El Robusta", "Kopi Senja"]);
 
 // ---------- random yang bisa diulang (hasil sama tiap dijalankan) ----------
 
@@ -179,7 +178,7 @@ const MEMBERS: { uid: string; name: string; email: string; role: Role; storeIds:
   { uid: "demo-kasir-sby-2", name: "Dewi Kumalasari", email: "kasir2.sby@kopipos.test", role: "cashier", storeIds: ["store-sby"] },
 ];
 // owner tambahan dari EXTRA_OWNER_EMAILS, diisi di connect(); tidak dipakai di data transaksi
-const EXTRA_OWNERS: { uid: string; name: string; email: string }[] = [];
+const EXTRA_OWNERS: { uid: string; name: string }[] = [];
 const member = (uid: string) => MEMBERS.find((m) => m.uid === uid)!;
 const managerOf = (storeId: string) => MEMBERS.find((m) => m.role === "manager" && m.storeIds.includes(storeId)) ?? MEMBERS[0];
 
@@ -953,27 +952,45 @@ async function connect() {
   const db = getFirestore();
   const auth = getAuth();
 
+  // Dokumen member bisa dibaca semua pengunjung demo, jadi email asli owner tidak pernah ditulis ke sana.
   // owner = akun Google asli. Kalau belum pernah login, akunnya dibuat duluan dengan email
   // terverifikasi; login Google pertama dengan email itu masuk ke akun yang sama.
-  const ownerName = process.env.OWNER_NAME?.trim() || ownerEmail.split("@")[0];
+  const ownerName = process.env.OWNER_NAME?.trim() || "Owner";
   const owner = await auth.getUserByEmail(ownerEmail).catch(async (e) => {
     if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
     return auth.createUser({ email: ownerEmail, emailVerified: true, displayName: ownerName });
   });
-  MEMBERS[0] = { ...MEMBERS[0], uid: owner.uid, name: ownerName, email: ownerEmail };
+  MEMBERS[0] = { ...MEMBERS[0], uid: owner.uid, name: ownerName, email: "" };
 
   for (const entry of (process.env.EXTRA_OWNER_EMAILS ?? "").split(",")) {
     const [rawEmail, ...rest] = entry.split(":");
     const email = rawEmail.trim().toLowerCase();
-    if (!email || email === ownerEmail || EXTRA_OWNERS.some((o) => o.email === email)) continue;
-    const name = rest.join(":").trim() || email.split("@")[0];
+    if (!email || email === ownerEmail ) continue;
+    const name = rest.join(":").trim() || `Owner ${EXTRA_OWNERS.length + 2}`;
     const user = await auth.getUserByEmail(email).catch(async (e) => {
       if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
       return auth.createUser({ email, emailVerified: true, displayName: name });
     });
-    EXTRA_OWNERS.push({ uid: user.uid, name, email });
+    if (!EXTRA_OWNERS.some((o) => o.uid === user.uid)) EXTRA_OWNERS.push({ uid: user.uid, name });
   }
   return { db, auth, password };
+}
+
+/** Hapus akun anonim pengunjung yang lebih tua dari sehari, supaya daftar akun tidak menumpuk. */
+async function deleteOldVisitors(auth: Auth) {
+  const cutoff = Date.now() - 86_400_000;
+  const old: string[] = [];
+  let page: string | undefined;
+  do {
+    const res = await auth.listUsers(1000, page);
+    for (const u of res.users) {
+      const anonymous = !u.email && !u.phoneNumber && u.providerData.length === 0;
+      if (anonymous && Date.parse(u.metadata.creationTime) < cutoff) old.push(u.uid);
+    }
+    page = res.pageToken;
+  } while (page);
+  for (let i = 0; i < old.length; i += 1000) await auth.deleteUsers(old.slice(i, i + 1000));
+  if (old.length) console.log(`Akun pengunjung lama dihapus: ${old.length}`);
 }
 
 /**
@@ -1049,11 +1066,14 @@ async function main() {
   const { db, auth, password } = live!;
   const bizRef = db.doc(`pos_businesses/${BIZ_ID}`);
 
-  // pengaturan usaha (nama di struk, pajak, rekening) milik owner: dibawa melewati reset
+  // pengaturan usaha ikut ditimpa, karena pengunjung demo bisa mengubahnya. Isi dari sebelum demo dibuka
+  // (tanda: bisnis belum punya demo: true) disimpan sekali di luar jangkauan rules, jadi hanya terlihat di Firebase Console.
   const settingsRef = bizRef.collection("settings").doc("general");
   const savedSettings = (await settingsRef.get()).data();
-  // nama usaha yang masih bawaan lama ikut nama baru; nama yang diubah owner sendiri tidak disentuh
-  if (savedSettings && OLD_NAMES.has(savedSettings.businessName)) savedSettings.businessName = DEFAULT_SETTINGS.businessName;
+  if (savedSettings && (await bizRef.get()).data()?.demo !== true) {
+    const backupRef = db.doc(`pos_private/${BIZ_ID}-settings`);
+    if (!(await backupRef.get()).exists) await backupRef.set(savedSettings);
+  }
   if (RESET) {
     console.log("\nMenghapus data demo lama...");
     await db.recursiveDelete(bizRef);
@@ -1082,15 +1102,14 @@ async function main() {
   const now = new Date();
   const openingStockAt = new Date(`${DAY_LIST[0].dateKey}T06:00:00+07:00`);
 
-  writer.set(bizRef, {
+  const bizDoc = {
     name: "Kopi POS",
     ownerId: MEMBERS[0].uid,
     currency: "IDR",
     timezone: "Asia/Jakarta",
     createdAt: ts(openingStockAt),
-  });
-
-  writer.set(settingsRef, savedSettings ?? { ...DEFAULT_SETTINGS, updatedAt: ts(now) });
+  };
+  writer.set(settingsRef, { ...DEFAULT_SETTINGS, updatedAt: ts(now) });
 
   for (const m of MEMBERS) {
     writer.set(bizRef.collection("members").doc(m.uid), {
@@ -1099,7 +1118,7 @@ async function main() {
   }
   for (const o of EXTRA_OWNERS) {
     writer.set(bizRef.collection("members").doc(o.uid), {
-      name: o.name, email: o.email, role: "owner", storeIds: [], active: true,
+      name: o.name, email: "", role: "owner", storeIds: [], active: true,
     });
   }
 
@@ -1158,6 +1177,10 @@ async function main() {
   for (const [id, s] of monthly) writer.set(bizRef.collection("monthlySummaries").doc(id), { ...s, updatedAt: ts(now) });
 
   await writer.close();
+  // paling akhir: pengunjung demo baru bisa masuk setelah semua data lengkap (lihat rules members)
+  await bizRef.set({ ...bizDoc, demo: true });
+  done++;
+  await deleteOldVisitors(auth);
 
   console.log(`\nSelesai: ${done} dokumen ditulis.`);
   console.log(`Owner: ${MEMBERS[0].name} (login Google)`);

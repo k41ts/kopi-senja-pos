@@ -17,10 +17,11 @@ Yang sudah ada:
 - **Supplier & pembelian** (`/supplier`, `/pembelian`, manager dan owner): data supplier, lalu pesanan pembelian (PO) per cabang: draft, pesan, kirim isi pesanan ke WhatsApp supplier, dan tandai diterima. Barang yang diterima langsung menambah stok cabang dan tercatat di riwayat stok. Owner bisa sekalian memperbarui HPP produk dengan harga beli dari PO.
 - **Transfer stok** (`/transfer`, manager dan owner): kirim stok dari satu cabang ke cabang lain dalam dua langkah. Stok asal berkurang saat dikirim; stok tujuan bertambah setelah cabang tujuan menandai diterima. Pengirim bisa membatalkan selama belum diterima, dan stok kembali ke asal.
 - **Penawaran harga** (`/penawaran`, manager dan owner): penawaran untuk pesanan kantor, acara, atau reseller dengan harga khusus per produk, diskon, dan masa berlaku. Cetak atau simpan PDF ukuran A4, kirim ringkasan lewat WhatsApp, tandai disetujui atau ditolak, lalu **Proses di kasir**: isi pesanan dan harga tawar terkunci di keranjang, pajak dihitung saat bayar, dan penawaran tercatat jadi transaksi dengan nomor struknya.
+- **Demo publik**: di halaman masuk, pengunjung memilih Owner, Manager Bandung, atau Kasir Bandung tanpa membuat akun. Semua data boleh diubah dan dikembalikan oleh seed terjadwal.
 - **Login** dengan arah per role: owner ke dashboard, kasir dan manager langsung ke layar kasir cabangnya. Owner bisa membuka kasir cabang mana pun dari menu.
 - **Logika POS** (`src/lib/pos/pos-service.ts`): checkout, void, dan restock dalam satu Firestore transaction.
 - **Security rules** per role dan **seed data demo** sekitar 4.500 transaksi plus riwayat restock dan stock opname, 36 pelanggan, 5 supplier, contoh PO, transfer, dan penawaran.
-- **Uji rules** (`scripts/test-rules.ts`): 30 skenario di emulator, login sebagai owner, manager, dan kasir, memakai service yang sama dengan aplikasi (pajak, pelanggan, PO, transfer, penawaran, dan percobaan yang harus ditolak).
+- **Uji rules** (`scripts/test-rules.ts`): 57 pemeriksaan di emulator, login sebagai owner, manager, kasir, dan pengunjung demo, memakai service yang sama dengan aplikasi (pajak, pelanggan, PO, transfer, penawaran, dan percobaan yang harus ditolak).
 
 Skema dan alasan desainnya ada di [docs/firestore.md](docs/firestore.md).
 
@@ -73,14 +74,24 @@ Buka http://localhost:3000, lalu **Masuk dengan Google** (emulator Auth memuncul
 
 ## Deploy (Firebase + Vercel, gratis)
 
-1. Buat project di Firebase Console. Aktifkan **Authentication → Email/Password dan Google**, lalu **Firestore**. Tambahkan domain Vercel di **Authentication → Settings → Authorized domains**.
+1. Buat project di Firebase Console. Aktifkan **Authentication → Email/Password, Google, dan Anonymous** (Anonymous dipakai demo publik), lalu **Firestore**. Tambahkan domain Vercel di **Authentication → Settings → Authorized domains**.
 2. Deploy rules dan index (ulangi setiap `firestore.rules` atau `firestore.indexes.json` berubah):
    ```powershell
    npx firebase deploy --only firestore:rules,firestore:indexes --project id-project-lu
    ```
 3. Isi data demo ke project asli. Caranya ada di [docs/firestore.md](docs/firestore.md#seed-data-demo-scriptsseedts). Butuh service account JSON, dan file itu **jangan pernah di-commit**.
 4. Import repo ke Vercel. Isi environment variable dari `.env.example` dengan config Web app Firebase, dan set `NEXT_PUBLIC_USE_EMULATOR=false`.
-5. Owner masuk dengan akun Google yang emailnya diisi di `OWNER_EMAIL` saat seed. Tidak ada lagi login demo publik.
+5. Owner masuk dengan akun Google yang emailnya diisi di `OWNER_EMAIL` saat seed. Pengunjung lain cukup memilih role demo.
+
+## Demo publik
+
+Setiap pengunjung mendapat akun anonim Firebase sendiri, lalu aplikasi menulis dokumen member sesuai role yang dipilih (`src/lib/demo.ts`). Tidak ada password bersama, jadi pengunjung tidak bisa mengunci pengunjung lain. Rules hanya mengizinkannya kalau dokumen bisnis punya `demo: true`, yang ditulis seed. **Jangan pernah menyalakan `demo: true` di bisnis klien sungguhan.** Pilihan role hanya tampil kalau `NEXT_PUBLIC_POS_BIZ_ID` adalah `demo-kopi-senja`.
+
+- Seed menimpa semua yang diubah pengunjung, termasuk pengaturan usaha. Pengunjung yang sedang masuk dikembalikan ke halaman pilih role.
+- Email asli owner tidak ditulis ke dokumen member, karena semua pengunjung bisa membacanya.
+- Pengaturan usaha dari sebelum demo dibuka disimpan sekali di `pos_private/demo-kopi-senja-settings` (hanya bisa dilihat dari Firebase Console).
+- Akun anonim yang lebih tua dari sehari dihapus tiap seed.
+- Pengunjung memakai kuota gratis Firestore yang sama dengan seed. Kalau kuota harian habis, demo dan seed berhenti sampai kuota terisi lagi.
 
 ## Undangan karyawan dan verifikasi email
 
@@ -88,7 +99,7 @@ Undangan disimpan di `invites/{email}`. Saat orang dengan email itu membuat akun
 
 ## Data demo dan waktu
 
-Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (perubahan yang dibuat di aplikasi ikut terhapus, termasuk pelanggan, supplier, PO, transfer, dan penawaran buatan sendiri; hanya **Pengaturan usaha** yang dibawa melewati reset) pukul 08.17, 12.17, dan 17.17 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
+Seed menulis transaksi sampai menit seed dijalankan. Setelah itu data "hari ini" berhenti, dan besoknya grafik "Hari ini" kosong. Supaya dashboard selalu terisi, workflow [`.github/workflows/seed-demo.yml`](.github/workflows/seed-demo.yml) menjalankan `scripts/seed.ts --reset` (semua perubahan yang dibuat di aplikasi ikut terhapus, termasuk pelanggan, supplier, PO, transfer, penawaran, dan pengaturan usaha) pukul 08.17, 12.17, dan 17.17 WIB (jadwal GitHub bisa telat sampai sekitar satu jam), dan bisa dijalankan manual dari tab **Actions**. Workflow ini butuh di repo GitHub:
 
 - secret `FIREBASE_SERVICE_ACCOUNT`: isi file JSON service account Firebase (Project settings → Service accounts → Generate new private key),
 - secret `OWNER_EMAIL` dan variable `OWNER_NAME`: akun Google owner (email jadi secret supaya tidak tampil di log Actions),

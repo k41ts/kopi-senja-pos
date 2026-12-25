@@ -1,7 +1,7 @@
 "use client";
 
-import { type User, onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, getDoc, writeBatch } from "firebase/firestore";
+import { type User, onAuthStateChanged, signInAnonymously, signOut } from "firebase/auth";
+import { doc, getDoc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
 import { createContext, useContext, useEffect, useState } from "react";
 import { BIZ_ID, auth, db } from "@/lib/firebase";
 import type { Invite, Member } from "@/lib/pos/types";
@@ -10,7 +10,7 @@ export type NoAccessReason = "not-invited" | "deactivated";
 
 type AuthState =
   | { status: "loading" }
-  | { status: "signed-out" }
+  | { status: "signed-out"; demoReset?: boolean }
   | { status: "no-access"; user: User; reason: NoAccessReason }
   | { status: "error"; user: User; message: string }
   | { status: "signed-in"; user: User; member: Member };
@@ -34,28 +34,94 @@ async function claimInvite(user: User): Promise<Member | null> {
   return member;
 }
 
+const memberRef = (uid: string) => doc(db, "pos_businesses", BIZ_ID, "members", uid);
+
+let joiningDemo = false;
+/** Masuk sebagai pengunjung demo: akun anonim baru + dokumen member sesuai role yang dipilih. */
+export async function joinDemo(member: Member) {
+  joiningDemo = true;
+  try {
+    const { user } = await signInAnonymously(auth);
+    await setDoc(memberRef(user.uid), member);
+  } catch (e) {
+    if (auth.currentUser?.isAnonymous) await signOut(auth);
+    throw e;
+  } finally {
+    joiningDemo = false;
+  }
+}
+
+/**
+ * Pengunjung demo: pantau dokumen member-nya. Seed ulang menghapus dokumen itu, dan pengunjung
+ * dikembalikan ke halaman masuk supaya tidak melihat layar dengan data yang sudah hilang.
+ */
+function watchDemoMember(user: User, setState: (s: AuthState) => void, onReset: () => void) {
+  let seen = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const leave = () => {
+    if (joiningDemo) return;
+    onReset();
+    signOut(auth);
+  };
+  const stop = onSnapshot(
+    memberRef(user.uid),
+    { includeMetadataChanges: true },
+    (snap) => {
+      // tunggu jawaban server: sebelum itu rules belum mengenal member ini
+      if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+      clearTimeout(timer);
+      if (snap.exists()) {
+        seen = true;
+        const member = snap.data() as Member;
+        setState(member.active ? { status: "signed-in", user, member } : { status: "no-access", user, reason: "deactivated" });
+      } else if (seen) leave();
+      // tab lain mungkin sedang menulis dokumennya, jadi beri jeda sebelum keluar
+      else timer = setTimeout(leave, 3000);
+    },
+    () => setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." }),
+  );
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
 
-  useEffect(
-    () =>
-      onAuthStateChanged(auth, async (user) => {
-        if (!user) return setState({ status: "signed-out" });
-        try {
-          const snap = await getDoc(doc(db, "pos_businesses", BIZ_ID, "members", user.uid));
-          if (snap.exists()) {
-            const member = snap.data() as Member;
-            return setState(member.active ? { status: "signed-in", user, member } : { status: "no-access", user, reason: "deactivated" });
-          }
-          const claimed = await claimInvite(user);
-          setState(claimed ? { status: "signed-in", user, member: claimed } : { status: "no-access", user, reason: "not-invited" });
-        } catch (e) {
-          if ((e as { code?: string }).code === "permission-denied") return setState({ status: "no-access", user, reason: "not-invited" });
-          setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." });
+  useEffect(() => {
+    let stopDemo: (() => void) | undefined;
+    let demoReset = false;
+    const stopAuth = onAuthStateChanged(auth, async (user) => {
+      stopDemo?.();
+      stopDemo = undefined;
+      if (!user) {
+        setState({ status: "signed-out", demoReset });
+        demoReset = false;
+        return;
+      }
+      if (user.isAnonymous) {
+        stopDemo = watchDemoMember(user, setState, () => (demoReset = true));
+        return;
+      }
+      try {
+        const snap = await getDoc(memberRef(user.uid));
+        if (snap.exists()) {
+          const member = snap.data() as Member;
+          return setState(member.active ? { status: "signed-in", user, member } : { status: "no-access", user, reason: "deactivated" });
         }
-      }),
-    [],
-  );
+        const claimed = await claimInvite(user);
+        setState(claimed ? { status: "signed-in", user, member: claimed } : { status: "no-access", user, reason: "not-invited" });
+      } catch (e) {
+        if ((e as { code?: string }).code === "permission-denied") return setState({ status: "no-access", user, reason: "not-invited" });
+        setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." });
+      }
+    });
+    return () => {
+      stopDemo?.();
+      stopAuth();
+    };
+  }, []);
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
 }
