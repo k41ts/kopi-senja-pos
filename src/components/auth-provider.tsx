@@ -37,11 +37,12 @@ async function claimInvite(user: User): Promise<Member | null> {
 const memberRef = (uid: string) => doc(db, "pos_businesses", BIZ_ID, "members", uid);
 
 /**
- * Tepat setelah dokumen member ditulis, rules di server kadang belum melihatnya dan menolak pembacaan
- * pertama. Tunggu sampai dokumen bisnis (syaratnya sama: harus member) bisa dibaca, maksimal ±6 detik.
+ * Ganti akun tanpa memuat ulang halaman (mis. keluar dari tab lain) membuat Firestore menolak pembacaan
+ * akun baru selama 8-12 detik. Tunggu sampai dokumen bisnis (syaratnya sama: harus member) bisa dibaca.
+ * Biasanya langsung berhasil, karena logout() memuat ulang halaman.
  */
 async function waitForAccess() {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 45; i++) {
     try {
       await getDocFromServer(doc(db, "pos_businesses", BIZ_ID));
       return;
@@ -52,6 +53,7 @@ async function waitForAccess() {
   }
 }
 
+const RESET_KEY = "pos-demo-reset";
 let joiningDemo = false;
 /** Masuk sebagai pengunjung demo: akun anonim baru + dokumen member sesuai role yang dipilih. */
 export async function joinDemo(member: Member) {
@@ -71,15 +73,15 @@ export async function joinDemo(member: Member) {
  * Pengunjung demo: pantau dokumen member-nya. Seed ulang menghapus dokumen itu, dan pengunjung
  * dikembalikan ke halaman masuk supaya tidak melihat layar dengan data yang sudah hilang.
  */
-function watchDemoMember(user: User, setState: (s: AuthState) => void, onReset: () => void) {
+function watchDemoMember(user: User, setState: (s: AuthState) => void) {
   let seen = false;
   let stopped = false;
   let access: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const leave = () => {
     if (joiningDemo) return;
-    onReset();
-    signOut(auth);
+    sessionStorage.setItem(RESET_KEY, "1");
+    logout();
   };
   const fail = () => setState({ status: "error", user, message: "Tidak bisa memuat data akun. Coba muat ulang halaman." });
   const stop = onSnapshot(
@@ -113,17 +115,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let stopDemo: (() => void) | undefined;
-    let demoReset = false;
     const stopAuth = onAuthStateChanged(auth, async (user) => {
       stopDemo?.();
       stopDemo = undefined;
       if (!user) {
-        setState({ status: "signed-out", demoReset });
-        demoReset = false;
+        setState({ status: "signed-out", demoReset: sessionStorage.getItem(RESET_KEY) === "1" });
+        sessionStorage.removeItem(RESET_KEY);
         return;
       }
       if (user.isAnonymous) {
-        stopDemo = watchDemoMember(user, setState, () => (demoReset = true));
+        stopDemo = watchDemoMember(user, setState);
         return;
       }
       try {
@@ -149,7 +150,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useAuth = () => useContext(AuthContext);
-export const logout = () => signOut(auth);
+/** Halaman dimuat ulang supaya akun berikutnya memakai koneksi Firestore baru (lihat waitForAccess). */
+export async function logout() {
+  const reset = sessionStorage.getItem(RESET_KEY);
+  await signOut(auth);
+  if (reset) sessionStorage.setItem(RESET_KEY, reset); // sudah dibaca listener sebelum halaman dimuat ulang
+  window.location.replace("/login");
+}
 
 export const NO_ACCESS_TEXT: Record<NoAccessReason, { title: string; body: string }> = {
   "not-invited": {
