@@ -155,3 +155,5 @@ scripts/seed.ts          data demo
 firestore.rules          aturan akses per role
 docs/firestore.md        skema dan keputusan desain
 ```
+
+Live: https://kopi.fedra.id
